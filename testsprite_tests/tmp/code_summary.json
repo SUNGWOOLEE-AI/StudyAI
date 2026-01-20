@@ -1,0 +1,45 @@
+{
+    "project_name": "StudyAI",
+    "tech_stack": {
+        "backend": [
+            "Node.js",
+            "Express",
+            "TypeScript",
+            "TypeORM",
+            "PostgreSQL",
+            "pdf-parse",
+            "multer"
+        ],
+        "frontend": [
+            "Vite",
+            "React",
+            "TypeScript",
+            "Mantine UI",
+            "Axios",
+            "React Router",
+            "Tabler Icons"
+        ],
+        "ai": [
+            "OpenAI",
+            "Anthropic Claude",
+            "Google Gemini",
+            "Perplexity"
+        ]
+    },
+    "features": [
+        "User Authentication (Signup/Login/JWT)",
+        "PDF Document Upload and Text Parsing",
+        "AI-driven Student Record Analysis",
+        "Multi-LLM Provider Support",
+        "Quantitative Scoring (0-100 scale)",
+        "Premium UI/UX Analysis Dashboard"
+    ],
+    "api_endpoints": [
+        "POST /api/auth/signup",
+        "POST /api/auth/login",
+        "POST /api/upload (File Upload)",
+        "POST /api/ai/analyze (Trigger analysis)",
+        "GET /api/ai/status/:jobId (Check progress)",
+        "GET /api/ai/latest (Fetch latest report)"
+    ]
+}
