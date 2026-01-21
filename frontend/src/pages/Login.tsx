@@ -1,10 +1,10 @@
-import { TextInput, PasswordInput, Button, Container, Title, Paper, Anchor, Stack, Text, Divider, Alert } from '@mantine/core';
+import { TextInput, PasswordInput, Button, Container, Title, Paper, Anchor, Stack, Text, Alert } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import { useAuth } from '../api/auth.context';
 import client from '../api/client';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { useNotification } from "../hooks/useNotification";
-import { SocialLoginButtons } from '../components/auth/SocialLoginButtons';
+// import { SocialLoginButtons } from '../components/auth/SocialLoginButtons';
 import { IconAlertCircle } from '@tabler/icons-react';
 
 export function LoginPage() {
@@ -76,9 +76,9 @@ export function LoginPage() {
                         </Stack>
                     </form>
 
-                    <Divider my="lg" />
-
-                    <SocialLoginButtons />
+                    {/* 소셜 로그인 - 추후 OAuth 설정 후 활성화 예정 */}
+                    {/* <Divider my="lg" />
+                    <SocialLoginButtons /> */}
 
                     <Text ta="center" mt="lg" size="sm">
                         <Anchor component={Link} to="/guest-upload" c="dimmed">

@@ -1,4 +1,4 @@
-import { Button, Stack, Divider, Text } from '@mantine/core';
+import { Button, Stack, Divider } from '@mantine/core';
 import { IconBrandGoogle, IconMessageCircle } from '@tabler/icons-react';
 
 interface SocialLoginButtonsProps {

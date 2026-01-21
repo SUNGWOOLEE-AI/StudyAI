@@ -1,22 +1,22 @@
 import { useState } from 'react';
 import { Container, Title, Paper, Group, Text, Progress, Stack, rem, ThemeIcon, Flex, Loader, Timeline, Button, Overlay, ScrollArea, Badge, Code, Stepper } from '@mantine/core';
 import { Dropzone } from '@mantine/dropzone';
-import { IconUpload, IconFileText, IconCheck, IconSearch, IconUserOff, IconAlertTriangle, IconX, IconUser, IconShieldCheck } from '@tabler/icons-react';
+import { IconUpload, IconFileText, IconCheck, IconSearch, IconUserOff, IconAlertTriangle, IconX, IconShieldCheck } from '@tabler/icons-react';
 import client from '../api/client';
 import { useNavigate } from 'react-router-dom';
-import { GuestInfoForm, GuestInfoData } from '../components/guest/GuestInfoForm';
+import { OtpVerification } from '../components/auth/OtpVerification';
 import { ConsentModal } from '../components/consent/ConsentModal';
 
-type Step = 'info' | 'consent' | 'upload' | 'processing';
+type Step = 'verify' | 'consent' | 'upload' | 'processing';
 
 export function GuestUploadPage() {
     const navigate = useNavigate();
-    const [currentStep, setCurrentStep] = useState<Step>('info');
+    const [currentStep, setCurrentStep] = useState<Step>('verify');
+    const [verifiedTarget, setVerifiedTarget] = useState<string>('');
+    const [_verificationId, setVerificationId] = useState<string>('');
     const [guestSessionId, setGuestSessionId] = useState<string>('');
     const [consentModalOpened, setConsentModalOpened] = useState(false);
-    const [infoSubmitting, setInfoSubmitting] = useState(false);
     const [consentSubmitting, setConsentSubmitting] = useState(false);
-    const [infoError, setInfoError] = useState<string>('');
     const [consentError, setConsentError] = useState<string>('');
 
     const [active, setActive] = useState(0);
@@ -27,24 +27,28 @@ export function GuestUploadPage() {
     const [showErrorOverlay, setShowErrorOverlay] = useState(false);
     const [detailedProgress, setDetailedProgress] = useState<{ phase: string; current: number; total: number; message: string } | null>(null);
 
-    const handleInfoSubmit = async (data: GuestInfoData) => {
-        setInfoSubmitting(true);
-        setInfoError('');
+    const handleVerified = async (target: string, verId: string) => {
+        setVerifiedTarget(target);
+        setVerificationId(verId);
 
+        // 게스트 세션 생성
         try {
-            const response = await client.post('/guest/info', data);
+            const isEmail = target.includes('@');
+            const response = await client.post('/guest/info', {
+                studentName: '비회원',
+                schoolName: '미입력',
+                contactPhone: !isEmail ? target : '',
+                contactEmail: isEmail ? target : '',
+                verificationId: verId,
+            });
 
             if (response.data.success) {
                 setGuestSessionId(response.data.data.sessionId);
                 setCurrentStep('consent');
                 setConsentModalOpened(true);
-            } else {
-                setInfoError(response.data.message || '정보 저장 중 오류가 발생했습니다.');
             }
         } catch (error: any) {
-            setInfoError(error.message || '정보 저장 중 오류가 발생했습니다.');
-        } finally {
-            setInfoSubmitting(false);
+            console.error('Guest session creation failed:', error);
         }
     };
 
@@ -168,7 +172,7 @@ export function GuestUploadPage() {
 
     const getStepperActive = () => {
         switch (currentStep) {
-            case 'info': return 0;
+            case 'verify': return 0;
             case 'consent': return 1;
             case 'upload': return 2;
             case 'processing': return 3;
@@ -185,23 +189,29 @@ export function GuestUploadPage() {
                             <ThemeIcon size="lg" radius="xl" color="cyan" variant="filled"><IconUserOff /></ThemeIcon>
                             <Title order={1} size={rem(36)} fw={800} c="cyan.8">비회원 무료 체험</Title>
                         </Group>
-                        <Text c="dimmed" size="lg">로그인 없이 AI 생기부 분석을 즉시 체험해보세요.</Text>
+                        <Text c="dimmed" size="lg">이메일 또는 휴대폰 인증 후 AI 생기부 분석을 즉시 체험해보세요.</Text>
                     </header>
 
                     <Paper shadow="md" p={40} radius="lg" withBorder style={{ borderColor: 'var(--mantine-color-cyan-3)' }}>
                         <Stepper active={getStepperActive()} color="cyan" size="sm" mb="xl">
-                            <Stepper.Step label="정보 입력" icon={<IconUser size={18} />} />
-                            <Stepper.Step label="동의" icon={<IconShieldCheck size={18} />} />
+                            <Stepper.Step label="본인 인증" icon={<IconShieldCheck size={18} />} />
+                            <Stepper.Step label="동의" icon={<IconCheck size={18} />} />
                             <Stepper.Step label="업로드" icon={<IconUpload size={18} />} />
                             <Stepper.Step label="분석" icon={<IconSearch size={18} />} />
                         </Stepper>
 
-                        {currentStep === 'info' && (
-                            <GuestInfoForm
-                                onSubmit={handleInfoSubmit}
-                                loading={infoSubmitting}
-                                error={infoError}
-                            />
+                        {currentStep === 'verify' && (
+                            <Paper p="xl" withBorder radius="lg" bg="gray.0">
+                                <Stack gap="lg">
+                                    <Text fw={600} size="lg" ta="center">
+                                        이메일 또는 휴대폰으로 본인 인증을 진행해주세요
+                                    </Text>
+                                    <OtpVerification
+                                        purpose="guest"
+                                        onVerified={handleVerified}
+                                    />
+                                </Stack>
+                            </Paper>
                         )}
 
                         {currentStep === 'consent' && (
@@ -241,7 +251,7 @@ export function GuestUploadPage() {
                                         <Group gap="xs" align="flex-start" wrap="nowrap">
                                             <ThemeIcon color="green" variant="light" size="sm" mt={3}><IconCheck size={14} /></ThemeIcon>
                                             <Text size="sm" c="green.9">
-                                                정보 입력 및 개인정보 동의가 완료되었습니다.
+                                                {verifiedTarget} 인증 완료 및 동의가 완료되었습니다.
                                             </Text>
                                         </Group>
                                     </Paper>
@@ -359,7 +369,7 @@ export function GuestUploadPage() {
                 onClose={() => {
                     setConsentModalOpened(false);
                     if (currentStep === 'consent') {
-                        setCurrentStep('info');
+                        setCurrentStep('verify');
                     }
                 }}
                 onSubmit={handleConsentSubmit}

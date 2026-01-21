@@ -11,6 +11,7 @@ import aiRoutes from "./routes/ai.routes";
 import paymentRoutes from "./routes/payment.routes";
 import consentRoutes from "./routes/consent.routes";
 import guestRoutes from "./routes/guest.routes";
+import verificationRoutes from "./routes/verification.routes";
 import { PaymentSubscriber } from "./subscribers/PaymentSubscriber";
 
 const app = express();
@@ -41,6 +42,7 @@ app.use("/api/ai", authMiddleware, aiRoutes);
 app.use("/api/payments", authMiddleware, paymentRoutes);
 app.use("/api/consent", consentRoutes);
 app.use("/api/guest", guestRoutes);
+app.use("/api/verification", verificationRoutes);
 
 // Health Check
 interface HealthStatus {
