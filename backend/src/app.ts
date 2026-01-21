@@ -9,6 +9,8 @@ import authRoutes from "./routes/auth.routes";
 import uploadRoutes from "./routes/upload.routes";
 import aiRoutes from "./routes/ai.routes";
 import paymentRoutes from "./routes/payment.routes";
+import consentRoutes from "./routes/consent.routes";
+import guestRoutes from "./routes/guest.routes";
 import { PaymentSubscriber } from "./subscribers/PaymentSubscriber";
 
 const app = express();
@@ -37,6 +39,8 @@ app.use("/api/auth", authRoutes);
 app.use("/api/upload", authMiddleware, uploadRoutes);
 app.use("/api/ai", authMiddleware, aiRoutes);
 app.use("/api/payments", authMiddleware, paymentRoutes);
+app.use("/api/consent", consentRoutes);
+app.use("/api/guest", guestRoutes);
 
 // Health Check
 interface HealthStatus {

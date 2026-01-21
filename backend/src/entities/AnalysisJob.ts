@@ -1,18 +1,33 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, ManyToOne, JoinColumn } from "typeorm";
+import {
+    Entity,
+    PrimaryGeneratedColumn,
+    Column,
+    CreateDateColumn,
+    UpdateDateColumn,
+    ManyToOne,
+    JoinColumn,
+    Index,
+} from "typeorm";
 import { User } from "./User";
 import { StudentRecord } from "./StudentRecord";
+import { PrivacyConsent } from "./PrivacyConsent";
+import { AnalysisGuideline } from "./AnalysisGuideline";
 
 @Entity("analysis_jobs")
 export class AnalysisJob {
     @PrimaryGeneratedColumn("uuid")
     id!: string;
 
-    @ManyToOne(() => User)
+    @ManyToOne(() => User, { nullable: true })
     @JoinColumn({ name: "user_id" })
-    user!: User;
+    user?: User;
 
-    @Column({ name: "user_id" })
-    userId!: string;
+    @Column({ name: "user_id", nullable: true })
+    userId?: string;
+
+    @Column({ name: "guest_session_id", nullable: true })
+    @Index()
+    guestSessionId?: string;
 
     @ManyToOne(() => StudentRecord)
     @JoinColumn({ name: "student_record_id" })
@@ -22,19 +37,42 @@ export class AnalysisJob {
     studentRecordId!: string;
 
     @Column({ name: "job_type" })
-    jobType!: string; // overall, academic, activity, strategy
+    jobType!: string;
 
     @Column({ default: "pending" })
-    status!: string; // pending, processing, completed, failed
+    status!: string;
 
     @Column({ nullable: true })
-    provider?: string; // openai, gemini, claude, perplexity
+    provider?: string;
+
+    @ManyToOne(() => AnalysisGuideline, { nullable: true })
+    @JoinColumn({ name: "guideline_id" })
+    guideline?: AnalysisGuideline;
+
+    @Column({ name: "guideline_id", nullable: true })
+    guidelineId?: string;
+
+    @Column({ name: "guideline_version", nullable: true })
+    guidelineVersion?: string;
+
+    @ManyToOne(() => PrivacyConsent, { nullable: true })
+    @JoinColumn({ name: "privacy_consent_id" })
+    privacyConsent?: PrivacyConsent;
+
+    @Column({ name: "privacy_consent_id", nullable: true })
+    privacyConsentId?: string;
 
     @Column("jsonb", { nullable: true })
     result?: object;
 
     @Column("text", { name: "error_message", nullable: true })
     errorMessage?: string;
+
+    @Column({ name: "tokens_used", nullable: true })
+    tokensUsed?: number;
+
+    @Column({ name: "processing_time_ms", nullable: true })
+    processingTimeMs?: number;
 
     @CreateDateColumn({ name: "created_at" })
     createdAt!: Date;

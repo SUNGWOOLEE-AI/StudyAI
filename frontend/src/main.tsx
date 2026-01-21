@@ -15,6 +15,8 @@ import { UploadPage } from "./pages/Upload";
 import { SampleReportPage } from "./pages/SampleReport";
 import { GuestUploadPage } from "./pages/GuestUpload";
 import { GuestReportPage } from "./pages/GuestReport";
+import { RegisterPage } from "./pages/Register";
+import { OAuthCallbackPage } from "./pages/OAuthCallback";
 import { AuthProvider } from "./api/auth.context";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { Header } from "./components/layout/Header";
@@ -62,6 +64,8 @@ try {
                   <Route path="/guest-upload" element={<GuestUploadPage />} />
                   <Route path="/guest-report" element={<GuestReportPage />} />
                   <Route path="/login" element={<LoginPage />} />
+                  <Route path="/register" element={<RegisterPage />} />
+                  <Route path="/oauth/callback" element={<OAuthCallbackPage />} />
                   <Route path="/report" element={<ProtectedRoute><ReportPage /></ProtectedRoute>} />
                   <Route path="/upload" element={<ProtectedRoute><UploadPage /></ProtectedRoute>} />
                 </Routes>

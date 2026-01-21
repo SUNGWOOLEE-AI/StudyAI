@@ -1,14 +1,18 @@
-import { TextInput, PasswordInput, Button, Container, Title, Paper, Group, Anchor, Stack } from '@mantine/core';
+import { TextInput, PasswordInput, Button, Container, Title, Paper, Anchor, Stack, Text, Divider, Alert } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import { useAuth } from '../api/auth.context';
 import client from '../api/client';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { useNotification } from "../hooks/useNotification";
+import { SocialLoginButtons } from '../components/auth/SocialLoginButtons';
+import { IconAlertCircle } from '@tabler/icons-react';
 
 export function LoginPage() {
     const { login } = useAuth();
     const navigate = useNavigate();
     const notification = useNotification();
+    const [searchParams] = useSearchParams();
+    const errorParam = searchParams.get('error');
 
     const form = useForm({
         initialValues: {
@@ -16,8 +20,8 @@ export function LoginPage() {
             password: '',
         },
         validate: {
-            email: (val) => (/^\S+@\S+$/.test(val) ? null : 'Invalid email'),
-            password: (val) => (val.length <= 6 ? 'Password should include at least 6 characters' : null),
+            email: (val) => (/^\S+@\S+$/.test(val) ? null : '올바른 이메일을 입력해주세요'),
+            password: (val) => (val.length < 6 ? '비밀번호는 6자 이상이어야 합니다' : null),
         },
     });
 
@@ -35,24 +39,54 @@ export function LoginPage() {
     };
 
     return (
-        <Container size={420} my={40}>
-            <Title ta="center">Welcome back!</Title>
-            <Paper withBorder shadow="md" p={30} mt={30} radius="md">
-                <form onSubmit={form.onSubmit(handleSubmit)}>
-                    <Stack>
-                        <TextInput label="Email" placeholder="you@mantine.dev" required {...form.getInputProps('email')} />
-                        <PasswordInput label="Password" placeholder="Your password" required {...form.getInputProps('password')} />
-                        <Button fullWidth mt="xl" type="submit">
-                            Sign in
-                        </Button>
-                    </Stack>
-                </form>
-                <Group justify="space-between" mt="xl">
-                    <Anchor component="button" size="sm">
-                        Create account
+        <div style={{ backgroundColor: '#F0F9FF', minHeight: '100vh', padding: '60px 0' }}>
+            <Container size={420}>
+                <Title ta="center" c="cyan.8">로그인</Title>
+                <Text c="dimmed" size="sm" ta="center" mt={5}>
+                    아직 계정이 없으신가요?{' '}
+                    <Anchor component={Link} to="/register" c="cyan">
+                        회원가입
                     </Anchor>
-                </Group>
-            </Paper>
-        </Container>
+                </Text>
+
+                <Paper withBorder shadow="md" p={30} mt={30} radius="md">
+                    {errorParam && (
+                        <Alert icon={<IconAlertCircle size={16} />} color="red" variant="light" mb="md">
+                            {decodeURIComponent(errorParam)}
+                        </Alert>
+                    )}
+
+                    <form onSubmit={form.onSubmit(handleSubmit)}>
+                        <Stack>
+                            <TextInput
+                                label="이메일"
+                                placeholder="email@example.com"
+                                required
+                                {...form.getInputProps('email')}
+                            />
+                            <PasswordInput
+                                label="비밀번호"
+                                placeholder="비밀번호 입력"
+                                required
+                                {...form.getInputProps('password')}
+                            />
+                            <Button fullWidth mt="md" type="submit" color="cyan">
+                                로그인
+                            </Button>
+                        </Stack>
+                    </form>
+
+                    <Divider my="lg" />
+
+                    <SocialLoginButtons />
+
+                    <Text ta="center" mt="lg" size="sm">
+                        <Anchor component={Link} to="/guest-upload" c="dimmed">
+                            비회원으로 체험하기
+                        </Anchor>
+                    </Text>
+                </Paper>
+            </Container>
+        </div>
     );
 }

@@ -141,17 +141,38 @@ export function ReportPage() {
         <ErrorBoundary>
             <style type="text/css" media="print">
                 {`
-                @page { size: auto; margin: 20mm; }
+                @page { size: A4; margin: 15mm; }
                 .no-print { display: none !important; }
                 /* Ensure background colors are printed */
                 * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+                /* Each subject container becomes a new page */
+                .subject-page-container {
+                    page-break-before: always;
+                    page-break-inside: avoid;
+                    break-before: page;
+                    break-inside: avoid;
+                }
+                .subject-page-container:first-of-type {
+                    page-break-before: avoid;
+                    break-before: avoid;
+                }
+                /* Header and summary on first page */
+                .report-header, .report-summary {
+                    page-break-after: avoid;
+                    break-after: avoid;
+                }
+                /* Footer section on last page */
+                .report-footer {
+                    page-break-before: always;
+                    break-before: page;
+                }
                 `}
             </style>
             <Box bg="gray.1" style={{ minHeight: '100vh', padding: '40px 0' }}>
                 <Container size="xl" ref={contentRef}>
                     <Stack gap="xl">
                         {/* New Top Layer: Header & Title */}
-                        <Paper p="xl" radius="lg" shadow="sm" withBorder bg="white">
+                        <Paper p="xl" radius="lg" shadow="sm" withBorder bg="white" className="report-header">
                             <Group justify="space-between" align="center">
                                 <Stack gap={5}>
                                     <Group gap="xs">
@@ -184,7 +205,7 @@ export function ReportPage() {
                         </Paper>
 
                         {/* Overall Summary Card */}
-                        <Paper p="xl" radius="lg" shadow="sm" withBorder bg="white">
+                        <Paper p="xl" radius="lg" shadow="sm" withBorder bg="white" className="report-summary">
                             <Stack gap="sm">
                                 <Group gap="xs">
                                     <IconBulb size={24} color={`var(--mantine-color-${themeColor}-7)`} />
@@ -198,7 +219,7 @@ export function ReportPage() {
 
                         {/* Subject Iteration */}
                         {data.subjects.map((subj: any, sIdx: number) => (
-                            <Paper key={sIdx} shadow="xl" radius="lg" withBorder={false} mb="xl" style={{ overflow: 'hidden' }}>
+                            <Paper key={sIdx} shadow="xl" radius="lg" withBorder={false} mb="xl" className="subject-page-container" style={{ overflow: 'hidden' }}>
                                 <Grid gutter={0}>
                                     <Grid.Col span={{ base: 12, md: 8 }} p="xl" bg="white" style={{ borderRight: '1px solid var(--mantine-color-gray-2)' }}>
                                         <Stack gap="xl">
@@ -297,17 +318,17 @@ export function ReportPage() {
                                                 {(subj.sentence_analyses || []).map((s: any, idx: number) => (
                                                     <Table.Tr key={idx}>
                                                         <Table.Td><Text size="sm" fw={700}>"{s.text}"</Text></Table.Td>
-                                                        <Table.Td><Badge variant="light" color="gray" size="xs">{s.role}</Badge></Table.Td>
+                                                        <Table.Td><Badge variant="light" color="gray" size="sm">{s.role}</Badge></Table.Td>
                                                         <Table.Td>
                                                             <Group gap={4}>
-                                                                {(s.competencies || []).map((c: string) => (<Badge key={c} variant="dot" size="xs">{c}</Badge>))}
+                                                                {(s.competencies || []).map((c: string) => (<Badge key={c} variant="dot" size="sm">{c}</Badge>))}
                                                             </Group>
                                                         </Table.Td>
                                                         <Table.Td>
-                                                            <Badge color={s.evaluation === '강점' ? 'green' : s.evaluation === '약점' ? 'red' : 'gray'} variant="filled" size="xs">{s.evaluation}</Badge>
+                                                            <Badge color={s.evaluation === '강점' ? 'green' : s.evaluation === '약점' ? 'red' : 'gray'} variant="filled" size="sm">{s.evaluation}</Badge>
                                                         </Table.Td>
                                                         <Table.Td>
-                                                            <Text size="xs" c="gray.7" fw={600} style={{ lineHeight: 1.4 }}>{s.improvement_hint}</Text>
+                                                            <Text size="sm" c="gray.7" fw={600} style={{ lineHeight: 1.5 }}>{s.improvement_hint}</Text>
                                                         </Table.Td>
                                                     </Table.Tr>
                                                 ))}
@@ -319,7 +340,7 @@ export function ReportPage() {
                         ))}
 
                         {/* Layer 3: Details & Recommendations Grid */}
-                        <Grid gutter="xl">
+                        <Grid gutter="xl" className="report-footer">
                             {/* Original Text - Now takes more space and shows all */}
                             <Grid.Col span={{ base: 12, md: 4 }}>
                                 <Stack gap="md" h="100%">

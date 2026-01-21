@@ -17,6 +17,18 @@ export interface AuthenticatedRequest extends Request {
 }
 
 export const authMiddleware = (req: Request, res: Response, next: NextFunction): void => {
+    // Guest user bypass - allow demo/trial access without authentication
+    const guestUserId = req.query.userId as string || req.body?.userId;
+    if (guestUserId && guestUserId.startsWith('guest-')) {
+        (req as AuthenticatedRequest).user = {
+            sub: guestUserId,
+            email: `${guestUserId}@guest.local`,
+            role: 'guest'
+        };
+        next();
+        return;
+    }
+
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
         res.status(401).json({ success: false, message: "Unauthorized: No token provided" });

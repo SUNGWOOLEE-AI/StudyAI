@@ -10,8 +10,14 @@ export class UploadService {
     private userRepository = AppDataSource.getRepository(User);
 
     async uploadFile(userId: string, file: Express.Multer.File) {
-        const user = await this.userRepository.findOne({ where: { id: userId } });
-        if (!user) throw new Error("User not found");
+        // Guest user bypass - allow demo/trial access without database user
+        const isGuest = userId.startsWith('guest-');
+        let user = null;
+
+        if (!isGuest) {
+            user = await this.userRepository.findOne({ where: { id: userId } });
+            if (!user) throw new Error("User not found");
+        }
 
         // EXTRACT TEXT FROM PDF
         const dataBuffer = fs.readFileSync(file.path);
@@ -36,15 +42,21 @@ export class UploadService {
         }
 
         // CREATE RECORD
-        const record = this.recordRepository.create({
-            user: user,
-            userId: userId,
+        const recordData: any = {
             fileName: file.originalname,
             filePath: file.path,
             fileType: file.mimetype,
             parsedData: { text: parsedText, raw_summary: parsedText.substring(0, 200) + "..." },
             parsingStatus: "completed"
-        });
+        };
+
+        // Only set user relation for non-guest users
+        if (user) {
+            recordData.user = user;
+            recordData.userId = userId;
+        }
+
+        const record = this.recordRepository.create(recordData);
 
         await this.recordRepository.save(record);
 

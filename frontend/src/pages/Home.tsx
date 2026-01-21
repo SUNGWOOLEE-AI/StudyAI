@@ -59,7 +59,7 @@ export function HomePage() {
                             <Button size="xl" variant="outline" color="white" onClick={() => navigate('/sample-report')}>
                                 샘플 리포트 보기
                             </Button>
-                            {/* Test Payment Button */}
+                            {/* Payment Button */}
                             <PaymentModal />
                         </Group>
                     </Stack>

@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Container, Title, Paper, Group, Text, Button, Progress, Stack, rem, ThemeIcon, Flex, Loader, Timeline } from '@mantine/core';
+import { Container, Title, Paper, Group, Text, Button, Progress, Stack, rem, ThemeIcon, Flex, Loader, Timeline, Overlay, ScrollArea, Badge, Code } from '@mantine/core';
 import { Dropzone } from '@mantine/dropzone';
-import { IconUpload, IconFileText, IconCheck, IconExternalLink, IconX, IconPhoto, IconSearch } from '@tabler/icons-react';
+import { IconUpload, IconFileText, IconCheck, IconExternalLink, IconX, IconPhoto, IconSearch, IconAlertTriangle } from '@tabler/icons-react';
 import client from '../api/client';
 import { useAuth } from '../api/auth.context';
 import { useNavigate } from 'react-router-dom';
@@ -15,6 +15,9 @@ export function UploadPage() {
     const [analysisProgress, setAnalysisProgress] = useState(0);
     const [statusMessage, setStatusMessage] = useState('');
     const [abortController, setAbortController] = useState<AbortController | null>(null);
+    const [errorLogs, setErrorLogs] = useState<string[]>([]);
+    const [showErrorOverlay, setShowErrorOverlay] = useState(false);
+    const [detailedProgress, setDetailedProgress] = useState<{ phase: string; current: number; total: number; message: string } | null>(null);
     const notification = useNotification();
 
     const handleDrop = async (files: File[]) => {
@@ -84,6 +87,28 @@ export function UploadPage() {
                 const res = await client.get(`/ai/status/${jobId}`);
                 const job = res.data.job;
 
+                // Update error logs from job result
+                if (job.result?.errorLogs && job.result.errorLogs.length > 0) {
+                    setErrorLogs(job.result.errorLogs);
+                }
+
+                // Update detailed progress if available
+                if (job.result?.progress) {
+                    setDetailedProgress(job.result.progress);
+                    setStatusMessage(job.result.progress.message);
+
+                    // Calculate progress percentage based on phase
+                    const { phase, current, total } = job.result.progress;
+                    let progressPercent = 0;
+                    if (phase === 'extraction') progressPercent = 10;
+                    else if (phase === 'info') progressPercent = 20;
+                    else if (phase === 'analysis') progressPercent = 20 + Math.round((current / Math.max(total, 1)) * 60);
+                    else if (phase === 'summary') progressPercent = 85;
+                    else if (phase === 'complete') progressPercent = 100;
+
+                    setAnalysisProgress(progressPercent);
+                }
+
                 if (job.status === 'completed') {
                     clearInterval(interval);
                     setAnalysisProgress(100);
@@ -92,8 +117,11 @@ export function UploadPage() {
                 } else if (job.status === 'failed') {
                     clearInterval(interval);
                     setStatusMessage(`분석 실패: ${job.errorMessage}`);
-                } else {
-                    setAnalysisProgress((prev) => (prev < 90 ? prev + 5 : prev));
+                    // Show error overlay when job fails
+                    if (job.result?.errorLogs && job.result.errorLogs.length > 0) {
+                        setErrorLogs(job.result.errorLogs);
+                        setShowErrorOverlay(true);
+                    }
                 }
             } catch (e) {
                 clearInterval(interval);
@@ -167,11 +195,23 @@ export function UploadPage() {
                                         </Stack>
                                     </Dropzone>
                                 ) : (
-                                    <Paper p="xl" withBorder radius="lg" bg="gray.0">
+                                    <Paper p="xl" withBorder radius="lg" bg="gray.0" style={{ position: 'relative' }}>
                                         <Stack align="center" gap="lg" py="xl">
                                             {active === 1 && <Loader size="lg" variant="dots" />}
                                             {active === 2 && <Loader size="lg" color="teal" />}
                                             <Text fw={700} size="lg">{statusMessage}</Text>
+
+                                            {/* Detailed Progress Info */}
+                                            {detailedProgress && active === 2 && (
+                                                <Badge size="lg" variant="light" color="blue">
+                                                    {detailedProgress.phase === 'extraction' && '📦 텍스트 추출'}
+                                                    {detailedProgress.phase === 'info' && '👤 기본정보 추출'}
+                                                    {detailedProgress.phase === 'analysis' && `📊 과목 분석 (${detailedProgress.current}/${detailedProgress.total})`}
+                                                    {detailedProgress.phase === 'summary' && '📝 종합 평가'}
+                                                    {detailedProgress.phase === 'complete' && '✅ 완료'}
+                                                </Badge>
+                                            )}
+
                                             <Progress
                                                 value={active === 1 ? uploadProgress : analysisProgress}
                                                 animated={active === 2}
@@ -179,6 +219,20 @@ export function UploadPage() {
                                                 size="xl"
                                                 radius="xl"
                                             />
+
+                                            {/* Error count badge (clickable to show overlay) */}
+                                            {errorLogs.length > 0 && (
+                                                <Button
+                                                    variant="light"
+                                                    color="orange"
+                                                    size="xs"
+                                                    leftSection={<IconAlertTriangle size={14} />}
+                                                    onClick={() => setShowErrorOverlay(true)}
+                                                >
+                                                    경고 {errorLogs.length}건 발생 (클릭하여 확인)
+                                                </Button>
+                                            )}
+
                                             <Button
                                                 variant="outline"
                                                 color="red"
@@ -189,6 +243,46 @@ export function UploadPage() {
                                                 취소
                                             </Button>
                                         </Stack>
+
+                                        {/* Error Log Overlay */}
+                                        {showErrorOverlay && (
+                                            <Overlay color="#000" backgroundOpacity={0.85} blur={3} zIndex={100}>
+                                                <Stack p="xl" h="100%" justify="center">
+                                                    <Group justify="space-between" mb="md">
+                                                        <Group gap="xs">
+                                                            <IconAlertTriangle size={24} color="orange" />
+                                                            <Text fw={800} size="lg" c="white">에러 로그</Text>
+                                                        </Group>
+                                                        <Button
+                                                            variant="subtle"
+                                                            color="gray"
+                                                            size="xs"
+                                                            onClick={() => setShowErrorOverlay(false)}
+                                                        >
+                                                            <IconX size={18} />
+                                                        </Button>
+                                                    </Group>
+                                                    <ScrollArea h={200} type="auto">
+                                                        <Stack gap="xs">
+                                                            {errorLogs.map((log, idx) => (
+                                                                <Code key={idx} block style={{ fontSize: '11px', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
+                                                                    {log}
+                                                                </Code>
+                                                            ))}
+                                                        </Stack>
+                                                    </ScrollArea>
+                                                    <Button
+                                                        variant="filled"
+                                                        color="gray"
+                                                        size="sm"
+                                                        mt="md"
+                                                        onClick={() => setShowErrorOverlay(false)}
+                                                    >
+                                                        닫기
+                                                    </Button>
+                                                </Stack>
+                                            </Overlay>
+                                        )}
                                     </Paper>
                                 )}
                             </div>

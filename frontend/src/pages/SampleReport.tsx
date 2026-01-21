@@ -100,10 +100,23 @@ export function SampleReportPage() {
         <ErrorBoundary>
             <style type="text/css" media="print">
                 {`
-                @page { size: auto; margin: 20mm; }
+                @page { size: A4; margin: 15mm; }
                 .no-print { display: none !important; }
-                /* Ensure background colors are printed */
                 * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+                .subject-page-container {
+                    page-break-before: always;
+                    page-break-inside: avoid;
+                    break-before: page;
+                    break-inside: avoid;
+                }
+                .subject-page-container:first-of-type {
+                    page-break-before: avoid;
+                    break-before: avoid;
+                }
+                .report-footer {
+                    page-break-before: always;
+                    break-before: page;
+                }
                 `}
             </style>
             <Box bg="gray.1" style={{ minHeight: '100vh', padding: '40px 0' }}>
@@ -141,7 +154,7 @@ export function SampleReportPage() {
                         </Paper>
 
                         {/* Layer 1: Unified Summary Dashboard */}
-                        <Paper shadow="xl" radius="lg" withBorder={false} style={{ overflow: 'hidden' }}>
+                        <Paper shadow="xl" radius="lg" withBorder={false} className="subject-page-container" style={{ overflow: 'hidden' }}>
                             <Grid gutter={0}>
                                 <Grid.Col span={{ base: 12, md: 8 }} p="xl" bg="white" style={{ borderRight: '1px solid var(--mantine-color-gray-2)' }}>
                                     <Stack gap="xl">
@@ -277,7 +290,7 @@ export function SampleReportPage() {
                         </Paper>
 
                         {/* Layer 3: Details & Recommendations Grid */}
-                        <Grid gutter="xl">
+                        <Grid gutter="xl" className="report-footer">
                             {/* Original Text */}
                             <Grid.Col span={{ base: 12, md: 4 }}>
                                 <Stack gap="md" h="100%">

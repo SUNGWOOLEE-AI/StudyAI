@@ -7,6 +7,11 @@ import { PromptTemplate } from "../entities/PromptTemplate";
 import { Product } from "../modules/payment/entities/Product";
 import { PaymentTransaction } from "../modules/payment/entities/PaymentTransaction";
 import { UserEntitlement } from "../entities/UserEntitlement";
+import { PrivacyConsent } from "../entities/PrivacyConsent";
+import { StudentBasicInfo } from "../entities/StudentBasicInfo";
+import { AuditLog } from "../entities/AuditLog";
+import { RecordRevision } from "../entities/RecordRevision";
+import { AnalysisGuideline } from "../entities/AnalysisGuideline";
 
 dotenv.config();
 
@@ -25,7 +30,9 @@ export const AppDataSource = new DataSource({
     entities: [
         User, StudentRecord, AnalysisJob, PromptTemplate,
         "src/entities/**/*.ts",
-        Product, PaymentTransaction, UserEntitlement
+        Product, PaymentTransaction, UserEntitlement,
+        PrivacyConsent, StudentBasicInfo,
+        AuditLog, RecordRevision, AnalysisGuideline
     ],
     migrations: ["src/migrations/**/*.ts"],
     subscribers: ["src/subscribers/**/*.ts"],

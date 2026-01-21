@@ -1,0 +1,191 @@
+import { Request, Response } from "express";
+import { GuestInfoService, GuestInfoInput } from "../services/guest-info.service";
+import { ConsentService } from "../services/consent.service";
+
+export class GuestInfoController {
+    private guestInfoService = new GuestInfoService();
+    private consentService = new ConsentService();
+
+    createGuestSession = async (req: Request, res: Response): Promise<void> => {
+        try {
+            const { studentName, schoolName, grade, contactPhone, contactEmail } = req.body;
+
+            if (!studentName || !schoolName || !contactPhone || !contactEmail) {
+                res.status(400).json({
+                    success: false,
+                    message: "Student name, school name, phone, and email are required",
+                });
+                return;
+            }
+
+            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+            if (!emailRegex.test(contactEmail)) {
+                res.status(400).json({
+                    success: false,
+                    message: "Invalid email format",
+                });
+                return;
+            }
+
+            const phoneRegex = /^[0-9\-+\s()]+$/;
+            if (!phoneRegex.test(contactPhone)) {
+                res.status(400).json({
+                    success: false,
+                    message: "Invalid phone number format",
+                });
+                return;
+            }
+
+            const ipAddress = req.ip || req.socket.remoteAddress;
+            const userAgent = req.headers["user-agent"];
+
+            const input: GuestInfoInput = {
+                studentName,
+                schoolName,
+                grade,
+                contactPhone,
+                contactEmail,
+                ipAddress,
+                userAgent,
+            };
+
+            const guestSession = await this.guestInfoService.createGuestSession(input);
+
+            res.json({
+                success: true,
+                data: {
+                    sessionId: guestSession.sessionId,
+                    studentBasicInfo: {
+                        id: guestSession.studentBasicInfo.id,
+                        studentName: guestSession.studentBasicInfo.studentName,
+                        schoolName: guestSession.studentBasicInfo.schoolName,
+                        grade: guestSession.studentBasicInfo.grade,
+                        contactEmail: guestSession.studentBasicInfo.contactEmail,
+                    },
+                },
+            });
+        } catch (error: any) {
+            res.status(500).json({
+                success: false,
+                message: error.message,
+            });
+        }
+    };
+
+    getGuestInfo = async (req: Request, res: Response): Promise<void> => {
+        try {
+            const { sessionId } = req.params;
+
+            if (!sessionId) {
+                res.status(400).json({
+                    success: false,
+                    message: "Session ID is required",
+                });
+                return;
+            }
+
+            const info = await this.guestInfoService.getGuestInfo(sessionId);
+
+            if (!info) {
+                res.status(404).json({
+                    success: false,
+                    message: "Guest session not found",
+                });
+                return;
+            }
+
+            res.json({
+                success: true,
+                data: {
+                    id: info.id,
+                    studentName: info.studentName,
+                    schoolName: info.schoolName,
+                    grade: info.grade,
+                    contactEmail: info.contactEmail,
+                    createdAt: info.createdAt,
+                },
+            });
+        } catch (error: any) {
+            res.status(500).json({
+                success: false,
+                message: error.message,
+            });
+        }
+    };
+
+    validateSession = async (req: Request, res: Response): Promise<void> => {
+        try {
+            const { sessionId } = req.params;
+
+            if (!sessionId) {
+                res.status(400).json({
+                    success: false,
+                    message: "Session ID is required",
+                });
+                return;
+            }
+
+            const isValid = await this.guestInfoService.validateGuestSession(sessionId);
+            const consentStatus = await this.consentService.hasRequiredConsents(
+                undefined,
+                sessionId
+            );
+
+            res.json({
+                success: true,
+                data: {
+                    isValid,
+                    hasRequiredConsents: consentStatus.hasAll,
+                    missingConsents: consentStatus.missing,
+                    canProceed: isValid && consentStatus.hasAll,
+                },
+            });
+        } catch (error: any) {
+            res.status(500).json({
+                success: false,
+                message: error.message,
+            });
+        }
+    };
+
+    updateGuestInfo = async (req: Request, res: Response): Promise<void> => {
+        try {
+            const { sessionId } = req.params;
+            const { studentName, schoolName, grade, contactPhone, contactEmail } = req.body;
+
+            if (!sessionId) {
+                res.status(400).json({
+                    success: false,
+                    message: "Session ID is required",
+                });
+                return;
+            }
+
+            const updated = await this.guestInfoService.updateGuestInfo(sessionId, {
+                studentName,
+                schoolName,
+                grade,
+                contactPhone,
+                contactEmail,
+            });
+
+            if (!updated) {
+                res.status(404).json({
+                    success: false,
+                    message: "Guest session not found",
+                });
+                return;
+            }
+
+            res.json({
+                success: true,
+                data: updated,
+            });
+        } catch (error: any) {
+            res.status(500).json({
+                success: false,
+                message: error.message,
+            });
+        }
+    };
+}

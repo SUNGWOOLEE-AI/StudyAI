@@ -13,6 +13,21 @@ import { ClaudeCliService } from "./claude-cli.service";
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
+// Timeout wrapper for API calls
+const withTimeout = <T>(promise: Promise<T>, ms: number, errorMessage: string): Promise<T> => {
+    return Promise.race([
+        promise,
+        new Promise<T>((_, reject) =>
+            setTimeout(() => reject(new Error(errorMessage)), ms)
+        )
+    ]);
+};
+
+// Provider fallback order
+const PROVIDER_FALLBACK_ORDER = ['deepseek', 'claude', 'gemini', 'openai', 'perplexity'];
+const API_TIMEOUT_MS = 120000; // 120 seconds timeout (increased for bulk operations)
+const BULK_EXTRACTION_TIMEOUT_MS = 180000; // 180 seconds for bulk extraction (large documents)
+
 export class AIService {
     private jobRepository = AppDataSource.getRepository(AnalysisJob);
     private recordRepository = AppDataSource.getRepository(StudentRecord);
@@ -104,8 +119,14 @@ export class AIService {
     }
 
     async createJob(userId: string, recordId: string, jobType: string = "overall", requestedProvider?: string) {
-        const user = await this.userRepository.findOne({ where: { id: userId } });
-        if (!user) throw new Error("User not found");
+        // Guest user bypass - allow demo/trial access without database user
+        const isGuest = userId.startsWith('guest-');
+        let user = null;
+
+        if (!isGuest) {
+            user = await this.userRepository.findOne({ where: { id: userId } });
+            if (!user) throw new Error("User not found");
+        }
 
         const record = await this.recordRepository.findOne({ where: { id: recordId } });
         if (!record) throw new Error("Student Record not found");
@@ -114,17 +135,21 @@ export class AIService {
         const config = this.getAIConfig();
         const provider = config.active_provider || requestedProvider || "openai";
 
-        const job = this.jobRepository.create({
-            user,
-            userId,
+        const jobData: any = {
             studentRecord: record,
             studentRecordId: recordId,
             jobType,
             status: "pending",
             provider
-        });
-        // We might want to store the provider in the job entity too, but skipping schema change for now.
-        // Ideally: job.provider = provider;
+        };
+
+        // Only set user relation for non-guest users
+        if (user) {
+            jobData.user = user;
+            jobData.userId = userId;
+        }
+
+        const job = this.jobRepository.create(jobData as Partial<AnalysisJob>);
 
         await this.jobRepository.save(job);
 
@@ -142,95 +167,220 @@ export class AIService {
         });
         if (!job) return;
 
+        // Error log accumulator for frontend display
+        const errorLogs: string[] = [];
+        const addErrorLog = (phase: string, message: string) => {
+            const timestamp = new Date().toISOString();
+            const logEntry = `[${timestamp}] [${phase}] ${message}`;
+            errorLogs.push(logEntry);
+            this.logError(logEntry);
+        };
+
         try {
             job.status = "processing";
+            // Initialize progress tracking in job result for real-time status
+            job.result = { progress: { phase: 'init', current: 0, total: 0, message: '분석 준비 중...' }, errorLogs: [] };
             await this.jobRepository.save(job);
 
             const promptsDir = path.join(process.cwd(), "prompts");
             const studentData = (job.studentRecord.parsedData as any)?.text || "No text data";
 
-            // --- PHASE 1: GET SUBJECT LIST ---
-            this.log(`Phase 1: Listing subjects for ${jobId} using ${provider}`);
-            const listPrompt = fs.readFileSync(path.join(promptsDir, "subject_list_extraction_prompt.md"), "utf-8");
-            const listRes = await this.callAI(provider, listPrompt, studentData);
-            const subjects = listRes.subjects || [];
+            // Update progress helper
+            const updateProgress = async (phase: string, current: number, total: number, message: string) => {
+                job.result = {
+                    ...job.result,
+                    progress: { phase, current, total, message },
+                    errorLogs
+                };
+                await this.jobRepository.save(job);
+            };
 
-            await sleep(2000); // Wait between phases
+            // --- PHASE 1: BULK EXTRACT ALL SUBJECTS' TEXT (WITH FALLBACK) ---
+            this.log(`Phase 1: Bulk extracting all subjects for ${jobId} using ${provider}`);
+            await updateProgress('extraction', 0, 1, '전체 과목 텍스트 추출 중...');
+
+            let extractedSubjects: Array<{ subject_name: string; raw_text: string }> = [];
+            let usedFallback = false;
+
+            try {
+                // Try bulk extraction first (faster, fewer API calls)
+                const bulkExtractPrompt = fs.readFileSync(path.join(promptsDir, "bulk_subject_extraction_prompt.md"), "utf-8");
+                const bulkExtractRes = await this.callAI(provider, bulkExtractPrompt, studentData, BULK_EXTRACTION_TIMEOUT_MS);
+                extractedSubjects = bulkExtractRes.subjects || [];
+
+                if (extractedSubjects.length === 0) {
+                    throw new Error("Bulk extraction returned 0 subjects");
+                }
+
+                this.log(`Bulk extraction successful: ${extractedSubjects.length} subjects`);
+            } catch (bulkError: any) {
+                // Fallback to sequential extraction if bulk fails
+                addErrorLog('Phase1-Bulk', `Bulk 추출 실패 (${bulkError.message}), 개별 추출로 전환...`);
+                this.log(`Bulk extraction failed: ${bulkError.message}. Falling back to sequential extraction.`);
+                usedFallback = true;
+
+                await updateProgress('extraction', 0, 1, 'Bulk 추출 실패, 개별 추출 모드로 전환...');
+                await sleep(1000);
+
+                // Step 1: Get list of subject names
+                const listPrompt = fs.readFileSync(path.join(promptsDir, "subject_list_extraction_prompt.md"), "utf-8");
+                const listRes = await this.callAI(provider, listPrompt, studentData);
+                const subjectNames: string[] = listRes.subjects || [];
+
+                this.log(`Found ${subjectNames.length} subjects via fallback: ${subjectNames.join(', ')}`);
+
+                // Step 2: Extract each subject's text individually
+                const singleExtractPrompt = fs.readFileSync(path.join(promptsDir, "single_subject_extraction_prompt.md"), "utf-8");
+
+                for (let i = 0; i < subjectNames.length; i++) {
+                    const subjectName = subjectNames[i];
+                    await updateProgress('extraction', i, subjectNames.length, `[${i + 1}/${subjectNames.length}] ${subjectName} 텍스트 추출 중...`);
+
+                    try {
+                        const prompt = singleExtractPrompt.replace(/\{subject_name\}/g, subjectName);
+                        const extractRes = await this.callAI(provider, prompt, studentData);
+
+                        if (extractRes.raw_text) {
+                            extractedSubjects.push({
+                                subject_name: extractRes.subject_name || subjectName,
+                                raw_text: extractRes.raw_text
+                            });
+                        }
+                        await sleep(1500); // Rate limit protection
+                    } catch (e: any) {
+                        addErrorLog(`Phase1-Extract-${subjectName}`, `개별 추출 실패: ${e.message}`);
+                    }
+                }
+            }
+
+            this.log(`Extracted ${extractedSubjects.length} subjects ${usedFallback ? '(via fallback)' : '(via bulk)'}`);
+            await updateProgress('extraction', 1, 1, `${extractedSubjects.length}개 과목 텍스트 추출 완료 ${usedFallback ? '(개별 모드)' : ''}`);
+
+            await sleep(2000);
 
             // --- PHASE 2: EXTRACT STUDENT BASIC INFO ---
             this.log(`Phase 2: Extracting student basic info for ${jobId}`);
-            const infoPrompt = "학생 생활기록부에서 성명, 학교명, 학년 정보를 JSON으로 추출하십시오. 구조: {name: '', school: '', grade_info: ''}";
+            await updateProgress('info', 0, 1, '학생 기본 정보 추출 중...');
+
+            const infoPrompt = "학생 생활기록부에서 성명, 학교명, 학년 정보를 JSON으로 추출하십시오. 구조: {name: '', school: '', grade_info: '', attendance_summary: ''}";
             const infoRes = await this.callAI(provider, infoPrompt, studentData);
 
-            await sleep(2000); // Wait between phases
+            await updateProgress('info', 1, 1, '학생 기본 정보 추출 완료');
 
-            // --- PHASE 3: EXTRACT AND ANALYZE EACH SUBJECT ---
+            await sleep(2000);
+
+            // --- PHASE 3: ANALYZE EACH SUBJECT (OPTIMIZED - uses only extracted text) ---
             const analyzedSubjects = [];
-            const singleExtractPrompt = fs.readFileSync(path.join(promptsDir, "single_subject_extraction_prompt.md"), "utf-8");
             const analysisRubric = fs.readFileSync(path.join(promptsDir, "ai_analysis_rubric.md"), "utf-8");
+            const totalSubjects = extractedSubjects.length;
 
-            this.log(`Phase 3: Processing ${subjects.length} subjects for ${jobId}`);
-            for (const subjectName of subjects) {
+            this.log(`Phase 3: Analyzing ${totalSubjects} subjects for ${jobId} (OPTIMIZED - using extracted text only)`);
+
+            for (let i = 0; i < extractedSubjects.length; i++) {
+                const subjectData = extractedSubjects[i];
+                const subjectName = subjectData.subject_name;
+                const rawText = subjectData.raw_text;
+
                 try {
-                    this.log(`Extracting & Analyzing: ${subjectName}`);
+                    await updateProgress('analysis', i, totalSubjects, `[${i + 1}/${totalSubjects}] ${subjectName} 분석 중...`);
+                    this.log(`Analyzing subject ${i + 1}/${totalSubjects}: ${subjectName}`);
 
-                    // 3a. Extract Raw Text (Single Subject)
-                    const extractPass = await this.callAI(
-                        provider,
-                        singleExtractPrompt.replace(/{subject_name}/g, subjectName),
-                        studentData
-                    );
-
-                    // 3b. Analyze it
+                    // OPTIMIZED: Analyze using only extracted text, not full document
                     const analysisPass = await this.callAI(
                         provider,
                         analysisRubric,
-                        `학생 기본 정보: ${JSON.stringify(infoRes)}\n과목명: ${subjectName}\n원문 텍스트: ${extractPass.raw_text}\n\n위 내용을 분석하여 'subjects' 배열에 담긴 JSON으로 반환하십시오.`
+                        `학생 기본 정보: ${JSON.stringify(infoRes)}\n과목명: ${subjectName}\n원문 텍스트: ${rawText}\n\n위 내용을 분석하여 'subjects' 배열에 담긴 JSON으로 반환하십시오.`
                     );
 
                     if (analysisPass.subjects && analysisPass.subjects[0]) {
                         analyzedSubjects.push(analysisPass.subjects[0]);
                     }
 
-                    await sleep(3000); // 3 second delay between subjects to avoid 429
+                    await sleep(2000); // 2 second delay between subjects to avoid 429
                 } catch (e: any) {
-                    this.logError(`Failed to process subject ${subjectName}:`, e.message);
-                    // The actual error is already logged in parseJSONSafe, but we add context here
+                    addErrorLog(`Phase3-${subjectName}`, `과목 분석 실패: ${e.message}`);
+                    // Continue with next subject even if one fails
                 }
             }
 
-            const finalResult = {
+            await updateProgress('analysis', totalSubjects, totalSubjects, `${analyzedSubjects.length}개 과목 분석 완료`);
+
+            const finalResult: any = {
                 student_basic_info: infoRes,
                 overall_summary: "종합 분석 중...",
-                subjects: analyzedSubjects
+                subjects: analyzedSubjects,
+                errorLogs
             };
 
             // --- PHASE 4: OVERALL SUMMARY ---
             this.log(`Phase 4: Finalizing report for ${jobId}`);
+            await updateProgress('summary', 0, 1, '종합 평가 생성 중...');
+
             const summaryPrompt = "제공된 과목별 분석 결과들을 바탕으로 학생 전체의 강점과 잠재력을 총평(3~5문장)으로 작성하십시오. 'overall_summary' 필드만 있는 JSON을 반환하십시오.";
             const summaryRes = await this.callAI(provider, summaryPrompt, JSON.stringify(analyzedSubjects));
             finalResult.overall_summary = summaryRes.overall_summary;
+
+            await updateProgress('complete', 1, 1, '분석 완료!');
 
             job.result = finalResult;
             job.status = "completed";
             await this.jobRepository.save(job);
 
         } catch (error: any) {
+            addErrorLog('Critical', `분석 실패: ${error.message}`);
             this.logError(`Analysis Failed for Job ${jobId}:`, error);
             job.status = "failed";
             job.errorMessage = error.message;
+            job.result = { ...(job.result || {}), errorLogs };
             await this.jobRepository.save(job);
         }
     }
 
-    private async callAI(provider: string, system: string, user: string) {
+    private async callAI(provider: string, system: string, user: string, customTimeout?: number): Promise<any> {
+        const availableProviders = this.getAvailableProviders();
+        const timeout = customTimeout || API_TIMEOUT_MS;
+
+        // Build fallback chain starting with requested provider
+        const fallbackChain = [provider, ...PROVIDER_FALLBACK_ORDER.filter(p => p !== provider && (availableProviders as any)[p])];
+
+        let lastError: Error | null = null;
+
+        for (const currentProvider of fallbackChain) {
+            try {
+                this.log(`Attempting AI call with provider: ${currentProvider} (timeout: ${timeout / 1000}s)`);
+                const result = await this.callAIProvider(currentProvider, system, user, timeout);
+                return result;
+            } catch (e: any) {
+                lastError = e;
+                this.logError(`Provider ${currentProvider} failed: ${e.message}`);
+
+                // Check if it's a rate limit or quota error - try next provider
+                if (e.message?.includes('429') || e.message?.includes('quota') || e.message?.includes('rate') || e.message?.includes('timeout')) {
+                    this.log(`Provider ${currentProvider} rate limited or timed out. Trying fallback...`);
+                    await sleep(1000); // Brief pause before trying next provider
+                    continue;
+                }
+
+                // For other errors, also try fallback
+                if (fallbackChain.indexOf(currentProvider) < fallbackChain.length - 1) {
+                    this.log(`Trying next fallback provider...`);
+                    await sleep(500);
+                    continue;
+                }
+            }
+        }
+
+        throw lastError || new Error('All AI providers failed');
+    }
+
+    private async callAIProvider(provider: string, system: string, user: string, timeout: number): Promise<any> {
         switch (provider) {
-            case "perplexity": return this.callPerplexity(system, user);
-            case "claude": return this.callClaude(system, user);
-            case "gemini": return this.callGemini(system, user);
-            case "deepseek": return this.callDeepSeek(system, user);
+            case "perplexity": return this.callPerplexity(system, user, timeout);
+            case "claude": return this.callClaude(system, user, timeout);
+            case "gemini": return this.callGemini(system, user, timeout);
+            case "deepseek": return this.callDeepSeek(system, user, timeout);
             case "claude_cli": return this.callClaudeCli(system, user);
-            case "openai": default: return this.callOpenAI(system, user);
+            case "openai": default: return this.callOpenAI(system, user, timeout);
         }
     }
 
@@ -269,32 +419,40 @@ export class AIService {
 
     // --- PROVIDER IMPLEMENTATIONS ---
 
-    private async callOpenAI(system: string, user: string) {
+    private async callOpenAI(system: string, user: string, timeout: number = API_TIMEOUT_MS) {
         const config = this.getAIConfig();
         const model = config.openai?.model || "gpt-4-turbo";
-        const response = await this.openai.chat.completions.create({
-            messages: [{ role: "system", content: system }, { role: "user", content: user }],
-            model: model,
-            response_format: { type: "json_object" },
-        });
+        const response = await withTimeout(
+            this.openai.chat.completions.create({
+                messages: [{ role: "system", content: system }, { role: "user", content: user }],
+                model: model,
+                response_format: { type: "json_object" },
+            }),
+            timeout,
+            `OpenAI API timeout after ${timeout / 1000}s`
+        );
         return JSON.parse(response.choices[0].message.content || "{}");
     }
 
-    private async callDeepSeek(system: string, user: string) {
+    private async callDeepSeek(system: string, user: string, timeout: number = API_TIMEOUT_MS) {
         try {
             const config = this.getAIConfig();
             const modelName = config.deepseek?.model || "deepseek-chat";
 
-            this.log(`Calling DeepSeek (${modelName})...`);
+            this.log(`Calling DeepSeek (${modelName}) with timeout ${timeout / 1000}s...`);
 
-            const response = await this.deepseek.chat.completions.create({
-                model: modelName,
-                messages: [
-                    { role: "system", content: system },
-                    { role: "user", content: user }
-                ],
-                response_format: { type: "json_object" }
-            });
+            const response = await withTimeout(
+                this.deepseek.chat.completions.create({
+                    model: modelName,
+                    messages: [
+                        { role: "system", content: system },
+                        { role: "user", content: user }
+                    ],
+                    response_format: { type: "json_object" }
+                }),
+                timeout,
+                `DeepSeek API timeout after ${timeout / 1000}s`
+            );
 
             const text = response.choices[0].message.content || "{}";
             return this.parseJSONSafe(text);
@@ -304,47 +462,54 @@ export class AIService {
         }
     }
 
-    private async callPerplexity(system: string, user: string) {
+    private async callPerplexity(system: string, user: string, timeout: number = API_TIMEOUT_MS) {
         try {
             const config = this.getAIConfig();
             const modelName = config.perplexity?.model || "sonar";
 
-            this.log(`Calling Perplexity (${modelName})...`);
+            this.log(`Calling Perplexity (${modelName}) with timeout ${timeout / 1000}s...`);
 
-            const response = await this.perplexityClient.chat.completions.create({
-                model: modelName,
-                messages: [
-                    { role: "system", content: system },
-                    { role: "user", content: user }
-                ]
-            });
+            const response = await withTimeout(
+                this.perplexityClient.chat.completions.create({
+                    model: modelName,
+                    messages: [
+                        { role: "system", content: system },
+                        { role: "user", content: user }
+                    ]
+                }),
+                timeout,
+                `Perplexity API timeout after ${timeout / 1000}s`
+            );
 
             const text = response.choices[0].message.content || "{}";
             return this.parseJSONSafe(text);
         } catch (e: any) {
             this.logError(`Perplexity Error: ${e.message}`);
-            // Fallback to error message if detailed object not available
             throw new Error("Perplexity API Error: " + e.message);
         }
     }
 
-    private async callClaude(system: string, user: string) {
+    private async callClaude(system: string, user: string, timeout: number = API_TIMEOUT_MS) {
         const config = this.getAIConfig();
         const model = config.claude?.model || "claude-3-5-sonnet-20241022";
-        const msg = await this.anthropic.messages.create({
-            model: model,
-            max_tokens: 8192,
-            system: system,
-            messages: [{ role: "user", content: user }],
-        });
+        const msg = await withTimeout(
+            this.anthropic.messages.create({
+                model: model,
+                max_tokens: 8192,
+                system: system,
+                messages: [{ role: "user", content: user }],
+            }),
+            timeout,
+            `Claude API timeout after ${timeout / 1000}s`
+        );
         const text = (msg.content[0] as any).text;
         return this.parseJSONSafe(text);
     }
 
-    private async callGemini(system: string, user: string) {
+    private async callGemini(system: string, user: string, timeout: number = API_TIMEOUT_MS) {
         let lastError: any;
         let delay = 2000;
-        const maxRetries = 3;
+        const maxRetries = 2; // Reduced retries since we have provider fallback
         const config = this.getAIConfig();
         const modelName = config.gemini?.model || "gemini-2.0-flash";
 
@@ -355,10 +520,13 @@ export class AIService {
                     generationConfig: { responseMimeType: "application/json" }
                 });
                 const prompt = `${system}\n\nUser Input:\n${user}`;
-                const result = await model.generateContent(prompt);
+                const result = await withTimeout(
+                    model.generateContent(prompt),
+                    timeout,
+                    `Gemini API timeout after ${timeout / 1000}s`
+                );
                 const response = await result.response;
                 const text = response.text();
-                // console.log(`[Gemini] Raw Response:`, text);
                 return this.parseJSONSafe(text);
             } catch (e: any) {
                 lastError = e;
