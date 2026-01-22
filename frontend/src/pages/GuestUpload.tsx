@@ -4,7 +4,7 @@ import { Dropzone } from '@mantine/dropzone';
 import { IconUpload, IconFileText, IconCheck, IconSearch, IconUserOff, IconAlertTriangle, IconX, IconShieldCheck } from '@tabler/icons-react';
 import client from '../api/client';
 import { useNavigate } from 'react-router-dom';
-import { OtpVerification } from '../components/auth/OtpVerification';
+import { GuestVerificationForm } from '../components/auth/GuestVerificationForm';
 import { ConsentModal } from '../components/consent/ConsentModal';
 
 type Step = 'verify' | 'consent' | 'upload' | 'processing';
@@ -12,8 +12,7 @@ type Step = 'verify' | 'consent' | 'upload' | 'processing';
 export function GuestUploadPage() {
     const navigate = useNavigate();
     const [currentStep, setCurrentStep] = useState<Step>('verify');
-    const [verifiedTarget, setVerifiedTarget] = useState<string>('');
-    const [_verificationId, setVerificationId] = useState<string>('');
+    const [verifiedData, setVerifiedData] = useState<{ name: string; email: string; phone: string; verificationId: string } | null>(null);
     const [guestSessionId, setGuestSessionId] = useState<string>('');
     const [consentModalOpened, setConsentModalOpened] = useState(false);
     const [consentSubmitting, setConsentSubmitting] = useState(false);
@@ -27,19 +26,17 @@ export function GuestUploadPage() {
     const [showErrorOverlay, setShowErrorOverlay] = useState(false);
     const [detailedProgress, setDetailedProgress] = useState<{ phase: string; current: number; total: number; message: string } | null>(null);
 
-    const handleVerified = async (target: string, verId: string) => {
-        setVerifiedTarget(target);
-        setVerificationId(verId);
+    const handleVerified = async (data: { name: string; email: string; phone: string; verificationId: string }) => {
+        setVerifiedData(data);
 
         // 게스트 세션 생성
         try {
-            const isEmail = target.includes('@');
             const response = await client.post('/guest/info', {
-                studentName: '비회원',
+                studentName: data.name,
                 schoolName: '미입력',
-                contactPhone: !isEmail ? target : '',
-                contactEmail: isEmail ? target : '',
-                verificationId: verId,
+                contactPhone: data.phone,
+                contactEmail: data.email,
+                verificationId: data.verificationId,
             });
 
             if (response.data.success) {
@@ -204,10 +201,9 @@ export function GuestUploadPage() {
                             <Paper p="xl" withBorder radius="lg" bg="gray.0">
                                 <Stack gap="lg">
                                     <Text fw={600} size="lg" ta="center">
-                                        이메일 또는 휴대폰으로 본인 인증을 진행해주세요
+                                        이름과 연락처를 입력하고 본인 인증을 진행해주세요
                                     </Text>
-                                    <OtpVerification
-                                        purpose="guest"
+                                    <GuestVerificationForm
                                         onVerified={handleVerified}
                                     />
                                 </Stack>
@@ -251,7 +247,7 @@ export function GuestUploadPage() {
                                         <Group gap="xs" align="flex-start" wrap="nowrap">
                                             <ThemeIcon color="green" variant="light" size="sm" mt={3}><IconCheck size={14} /></ThemeIcon>
                                             <Text size="sm" c="green.9">
-                                                {verifiedTarget} 인증 완료 및 동의가 완료되었습니다.
+                                                {verifiedData?.name}님, 인증 완료 및 동의가 완료되었습니다.
                                             </Text>
                                         </Group>
                                     </Paper>
