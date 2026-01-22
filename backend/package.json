@@ -33,11 +33,13 @@
     "jsonwebtoken": "^9.0.3",
     "morgan": "^1.10.1",
     "multer": "^2.0.2",
+    "nodemailer": "^7.0.12",
     "openai": "^6.15.0",
     "pdf-parse": "^1.1.1",
     "pg": "^8.16.3",
     "reflect-metadata": "^0.2.2",
-    "typeorm": "^0.3.28"
+    "typeorm": "^0.3.28",
+    "uuid": "^13.0.0"
   },
   "devDependencies": {
     "@types/bcrypt": "^6.0.0",
@@ -47,7 +49,9 @@
     "@types/morgan": "^1.9.10",
     "@types/multer": "^2.0.0",
     "@types/node": "^25.0.3",
+    "@types/nodemailer": "^7.0.5",
     "@types/pdf-parse": "^1.1.5",
+    "@types/uuid": "^10.0.0",
     "embedded-postgres": "^18.1.0-beta.15",
     "nodemon": "^3.1.11",
     "ts-node": "^10.9.2",

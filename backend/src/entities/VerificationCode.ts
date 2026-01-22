@@ -15,39 +15,39 @@ export enum VerificationPurpose {
 @Index(['target', 'purpose', 'isUsed'])
 export class VerificationCode {
     @PrimaryGeneratedColumn('uuid')
-    id: string;
+    id!: string;
 
     @Column({ type: 'enum', enum: VerificationType })
-    type: VerificationType;
+    type!: VerificationType;
 
     @Column({ type: 'enum', enum: VerificationPurpose })
-    purpose: VerificationPurpose;
+    purpose!: VerificationPurpose;
 
     @Column()
     @Index()
-    target: string;  // 이메일 주소 또는 전화번호
+    target!: string;  // 이메일 주소 또는 전화번호
 
     @Column({ length: 6 })
-    code: string;  // 6자리 인증번호
+    code!: string;  // 6자리 인증번호
 
     @Column({ default: false })
-    isUsed: boolean;
+    isUsed!: boolean;
 
     @Column({ default: false })
-    isVerified: boolean;
+    isVerified!: boolean;
 
     @Column({ type: 'timestamp' })
-    expiresAt: Date;
+    expiresAt!: Date;
 
     @CreateDateColumn()
-    createdAt: Date;
+    createdAt!: Date;
 
     @Column({ nullable: true })
-    verifiedAt: Date;
+    verifiedAt!: Date;
 
     @Column({ nullable: true })
-    ipAddress: string;
+    ipAddress!: string;
 
     @Column({ default: 0 })
-    attemptCount: number;  // 시도 횟수 (보안용)
+    attemptCount!: number;  // 시도 횟수 (보안용)
 }

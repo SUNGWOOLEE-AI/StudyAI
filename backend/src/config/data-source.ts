@@ -12,6 +12,7 @@ import { StudentBasicInfo } from "../entities/StudentBasicInfo";
 import { AuditLog } from "../entities/AuditLog";
 import { RecordRevision } from "../entities/RecordRevision";
 import { AnalysisGuideline } from "../entities/AnalysisGuideline";
+import { VerificationCode } from "../entities/VerificationCode";
 
 dotenv.config();
 
@@ -32,7 +33,8 @@ export const AppDataSource = new DataSource({
         "src/entities/**/*.ts",
         Product, PaymentTransaction, UserEntitlement,
         PrivacyConsent, StudentBasicInfo,
-        AuditLog, RecordRevision, AnalysisGuideline
+        AuditLog, RecordRevision, AnalysisGuideline,
+        VerificationCode
     ],
     migrations: ["src/migrations/**/*.ts"],
     subscribers: ["src/subscribers/**/*.ts"],

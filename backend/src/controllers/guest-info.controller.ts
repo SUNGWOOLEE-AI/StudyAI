@@ -10,16 +10,27 @@ export class GuestInfoController {
         try {
             const { studentName, schoolName, grade, contactPhone, contactEmail } = req.body;
 
-            if (!studentName || !schoolName || !contactPhone || !contactEmail) {
+            // 이름은 필수
+            if (!studentName) {
                 res.status(400).json({
                     success: false,
-                    message: "Student name, school name, phone, and email are required",
+                    message: "Student name is required",
                 });
                 return;
             }
 
+            // 이메일 또는 전화번호 중 하나는 필수
+            if (!contactPhone && !contactEmail) {
+                res.status(400).json({
+                    success: false,
+                    message: "Phone or email is required",
+                });
+                return;
+            }
+
+            // 이메일이 제공된 경우 형식 검증
             const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-            if (!emailRegex.test(contactEmail)) {
+            if (contactEmail && !emailRegex.test(contactEmail)) {
                 res.status(400).json({
                     success: false,
                     message: "Invalid email format",
@@ -27,8 +38,9 @@ export class GuestInfoController {
                 return;
             }
 
+            // 전화번호가 제공된 경우 형식 검증
             const phoneRegex = /^[0-9\-+\s()]+$/;
-            if (!phoneRegex.test(contactPhone)) {
+            if (contactPhone && !phoneRegex.test(contactPhone)) {
                 res.status(400).json({
                     success: false,
                     message: "Invalid phone number format",

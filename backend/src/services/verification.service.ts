@@ -1,6 +1,7 @@
 import { AppDataSource } from '../config/data-source';
 import { VerificationCode, VerificationType, VerificationPurpose } from '../entities/VerificationCode';
 import { LessThan, MoreThan } from 'typeorm';
+import { emailService } from './email.service';
 
 const verificationRepo = AppDataSource.getRepository(VerificationCode);
 
@@ -153,35 +154,33 @@ export async function cleanupExpiredCodes(): Promise<number> {
     return result.affected || 0;
 }
 
-// ============ 발송 로직 (외부 서비스 연동 필요) ============
+// ============ 발송 로직 ============
 
 async function sendEmailCode(email: string, code: string): Promise<void> {
-    // TODO: 실제 이메일 발송 서비스 연동 (SendGrid, AWS SES, NHN Cloud 등)
-    console.log(`\n========================================`);
-    console.log(`[EMAIL] 인증번호 발송`);
-    console.log(`To: ${email}`);
-    console.log(`Code: ${code}`);
-    console.log(`========================================\n`);
-
-    // 프로덕션에서는 아래와 같이 구현:
-    // await sendgrid.send({
-    //     to: email,
-    //     subject: '[StudyAI] 인증번호 안내',
-    //     text: `인증번호: ${code} (5분간 유효)`
-    // });
+    // EmailService를 통한 실제 이메일 발송
+    const success = await emailService.sendVerificationCode(email, code);
+    if (!success) {
+        console.error(`[Verification] 이메일 발송 실패: ${email}`);
+    }
 }
 
 async function sendSmsCode(phone: string, code: string): Promise<void> {
-    // TODO: 실제 SMS 발송 서비스 연동 (NHN Cloud, Twilio, CoolSMS 등)
-    console.log(`\n========================================`);
-    console.log(`[SMS] 인증번호 발송`);
+    // SMS 서비스 연동 (현재는 콘솔 출력 - CoolSMS, Twilio 등 연동 가능)
+    // 프로덕션에서는 실제 SMS API 연동 필요
+    console.log(`\n${'='.repeat(50)}`);
+    console.log(`[SMS 발송 - 개발 모드]`);
     console.log(`To: ${phone}`);
     console.log(`Code: ${code}`);
-    console.log(`========================================\n`);
+    console.log(`${'='.repeat(50)}\n`);
 
-    // 프로덕션에서는 아래와 같이 구현:
-    // await nhnCloud.sendSms({
-    //     to: phone,
-    //     content: `[StudyAI] 인증번호: ${code}`
-    // });
+    // CoolSMS 연동 예시 (환경변수 설정 시 활성화)
+    // if (process.env.COOLSMS_API_KEY) {
+    //     const coolsms = require('coolsms-node-sdk').default;
+    //     const messageService = new coolsms(process.env.COOLSMS_API_KEY, process.env.COOLSMS_API_SECRET);
+    //     await messageService.sendOne({
+    //         to: phone,
+    //         from: process.env.COOLSMS_SENDER,
+    //         text: `[StudyAI] 인증번호: ${code}`
+    //     });
+    // }
 }
