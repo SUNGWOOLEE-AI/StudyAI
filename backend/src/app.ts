@@ -17,6 +17,17 @@ import { PaymentSubscriber } from "./subscribers/PaymentSubscriber";
 const app = express();
 const isProduction = process.env.NODE_ENV === "production";
 
+// Global error handlers - prevent server crashes from unhandled errors
+process.on("unhandledRejection", (reason, promise) => {
+    console.error("Unhandled Rejection at:", promise, "reason:", reason);
+});
+
+process.on("uncaughtException", (error) => {
+    console.error("Uncaught Exception:", error);
+    // Give time to log, then exit (PM2/nodemon will restart)
+    setTimeout(() => process.exit(1), 1000);
+});
+
 // CORS 설정 - 프로덕션에서는 허용된 origin만
 const corsOptions: cors.CorsOptions = {
     origin: isProduction
@@ -43,6 +54,14 @@ app.use("/api/payments", authMiddleware, paymentRoutes);
 app.use("/api/consent", consentRoutes);
 app.use("/api/guest", guestRoutes);
 app.use("/api/verification", verificationRoutes);
+
+// Global Express error handler - catch unhandled route errors
+app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    console.error("Unhandled Express Error:", err.message || err);
+    res.status(err.status || 500).json({
+        error: isProduction ? "Internal Server Error" : err.message,
+    });
+});
 
 // Health Check
 interface HealthStatus {
@@ -77,11 +96,31 @@ AppDataSource.initialize()
         if (!isProduction) {
             console.log("Data Source has been initialized!");
         }
-        app.listen(PORT, () => {
+        const server = app.listen(PORT, () => {
             if (!isProduction) {
                 console.log(`Server is running on port ${PORT}`);
             }
         });
+
+        // Graceful shutdown - Windows에서 좀비 프로세스 방지
+        const shutdown = async (signal: string) => {
+            console.log(`\n${signal} received. Shutting down gracefully...`);
+            server.close(() => {
+                console.log("HTTP server closed.");
+            });
+            try {
+                if (AppDataSource.isInitialized) {
+                    await AppDataSource.destroy();
+                    console.log("Database connection closed.");
+                }
+            } catch (err) {
+                console.error("Error during shutdown:", err);
+            }
+            process.exit(0);
+        };
+
+        process.on("SIGTERM", () => shutdown("SIGTERM"));
+        process.on("SIGINT", () => shutdown("SIGINT"));
     })
     .catch((err) => {
         console.error("Error during Data Source initialization", err);

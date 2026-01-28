@@ -185,14 +185,18 @@ export class AIService {
             const promptsDir = path.join(process.cwd(), "prompts");
             const studentData = (job.studentRecord.parsedData as any)?.text || "No text data";
 
-            // Update progress helper
+            // Update progress helper (safe - never throws)
             const updateProgress = async (phase: string, current: number, total: number, message: string) => {
-                job.result = {
-                    ...job.result,
-                    progress: { phase, current, total, message },
-                    errorLogs
-                };
-                await this.jobRepository.save(job);
+                try {
+                    job.result = {
+                        ...job.result,
+                        progress: { phase, current, total, message },
+                        errorLogs
+                    };
+                    await this.jobRepository.save(job);
+                } catch (e: any) {
+                    this.logError(`Failed to update progress: ${e.message}`);
+                }
             };
 
             // --- PHASE 1: BULK EXTRACT ALL SUBJECTS' TEXT (WITH FALLBACK) ---
