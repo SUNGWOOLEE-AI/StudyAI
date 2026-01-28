@@ -3,15 +3,15 @@ import { csrfTokenProvider, csrfProtection, csrfTokenEndpoint } from '../../../s
 
 describe('CSRF Middleware', () => {
     let mockRes: Partial<Response>;
-    let mockNext: NextFunction;
+    let mockNext: jest.Mock;
 
-    const createMockReq = (overrides: Record<string, any> = {}): Partial<Request> => ({
+    const createMockReq = (overrides: Record<string, unknown> = {}): Partial<Request> => ({
         method: 'GET',
         path: '/api/test',
         headers: {},
         body: {},
         ip: '127.0.0.1',
-        socket: { remoteAddress: '127.0.0.1' } as any,
+        socket: { remoteAddress: '127.0.0.1' } as unknown as Request['socket'],
         ...overrides,
     });
 
@@ -26,9 +26,9 @@ describe('CSRF Middleware', () => {
     });
 
     describe('csrfTokenProvider', () => {
-        it('should generate and set CSRF token', () => {
+        it('should generate and set CSRF token', async () => {
             const mockReq = createMockReq();
-            csrfTokenProvider(mockReq as Request, mockRes as Response, mockNext);
+            await csrfTokenProvider(mockReq as Request, mockRes as Response, mockNext);
 
             expect(mockRes.locals?.csrfToken).toBeDefined();
             expect(typeof mockRes.locals?.csrfToken).toBe('string');
@@ -43,14 +43,14 @@ describe('CSRF Middleware', () => {
             expect(mockNext).toHaveBeenCalled();
         });
 
-        it('should use consistent session key for same user', () => {
+        it('should use consistent session key for same user', async () => {
             const mockReq = createMockReq({ user: { sub: 'user-123' } });
 
-            csrfTokenProvider(mockReq as Request, mockRes as Response, mockNext);
+            await csrfTokenProvider(mockReq as Request, mockRes as Response, mockNext);
 
             // Reset for second call
             mockRes.locals = {};
-            csrfTokenProvider(mockReq as Request, mockRes as Response, mockNext);
+            await csrfTokenProvider(mockReq as Request, mockRes as Response, mockNext);
 
             // Tokens should be from same secret (but can be different tokens)
             expect(mockRes.locals?.csrfToken).toBeDefined();
@@ -60,67 +60,67 @@ describe('CSRF Middleware', () => {
     describe('csrfProtection', () => {
         let csrfToken: string;
 
-        beforeEach(() => {
+        beforeEach(async () => {
             // First set up the token
             const mockReq = createMockReq();
-            csrfTokenProvider(mockReq as Request, mockRes as Response, mockNext);
+            await csrfTokenProvider(mockReq as Request, mockRes as Response, mockNext);
             csrfToken = mockRes.locals?.csrfToken || '';
             mockNext = jest.fn(); // Reset mock
         });
 
-        it('should skip CSRF for GET requests', () => {
+        it('should skip CSRF for GET requests', async () => {
             const mockReq = createMockReq({ method: 'GET' });
 
-            csrfProtection(mockReq as Request, mockRes as Response, mockNext);
+            await csrfProtection(mockReq as Request, mockRes as Response, mockNext);
 
             expect(mockNext).toHaveBeenCalled();
             expect(mockRes.status).not.toHaveBeenCalled();
         });
 
-        it('should skip CSRF for OPTIONS requests', () => {
+        it('should skip CSRF for OPTIONS requests', async () => {
             const mockReq = createMockReq({ method: 'OPTIONS' });
 
-            csrfProtection(mockReq as Request, mockRes as Response, mockNext);
+            await csrfProtection(mockReq as Request, mockRes as Response, mockNext);
 
             expect(mockNext).toHaveBeenCalled();
         });
 
-        it('should skip CSRF for login route', () => {
+        it('should skip CSRF for login route', async () => {
             const mockReq = createMockReq({ method: 'POST', path: '/api/auth/login' });
 
-            csrfProtection(mockReq as Request, mockRes as Response, mockNext);
+            await csrfProtection(mockReq as Request, mockRes as Response, mockNext);
 
             expect(mockNext).toHaveBeenCalled();
         });
 
-        it('should skip CSRF for register route', () => {
+        it('should skip CSRF for register route', async () => {
             const mockReq = createMockReq({ method: 'POST', path: '/api/auth/register' });
 
-            csrfProtection(mockReq as Request, mockRes as Response, mockNext);
+            await csrfProtection(mockReq as Request, mockRes as Response, mockNext);
 
             expect(mockNext).toHaveBeenCalled();
         });
 
-        it('should skip CSRF for verification routes', () => {
+        it('should skip CSRF for verification routes', async () => {
             const mockReq = createMockReq({ method: 'POST', path: '/api/verification/send' });
 
-            csrfProtection(mockReq as Request, mockRes as Response, mockNext);
+            await csrfProtection(mockReq as Request, mockRes as Response, mockNext);
 
             expect(mockNext).toHaveBeenCalled();
         });
 
-        it('should skip CSRF for guest token route', () => {
+        it('should skip CSRF for guest token route', async () => {
             const mockReq = createMockReq({ method: 'POST', path: '/api/guest/token' });
 
-            csrfProtection(mockReq as Request, mockRes as Response, mockNext);
+            await csrfProtection(mockReq as Request, mockRes as Response, mockNext);
 
             expect(mockNext).toHaveBeenCalled();
         });
 
-        it('should reject POST without CSRF token', () => {
+        it('should reject POST without CSRF token', async () => {
             const mockReq = createMockReq({ method: 'POST', path: '/api/protected/route' });
 
-            csrfProtection(mockReq as Request, mockRes as Response, mockNext);
+            await csrfProtection(mockReq as Request, mockRes as Response, mockNext);
 
             expect(mockRes.status).toHaveBeenCalledWith(403);
             expect(mockRes.json).toHaveBeenCalledWith(
@@ -131,50 +131,50 @@ describe('CSRF Middleware', () => {
             expect(mockNext).not.toHaveBeenCalled();
         });
 
-        it('should accept POST with valid CSRF token in header', () => {
+        it('should accept POST with valid CSRF token in header', async () => {
             const mockReq = createMockReq({
                 method: 'POST',
                 path: '/api/protected/route',
                 headers: { 'x-csrf-token': csrfToken },
             });
 
-            csrfProtection(mockReq as Request, mockRes as Response, mockNext);
+            await csrfProtection(mockReq as Request, mockRes as Response, mockNext);
 
             expect(mockNext).toHaveBeenCalled();
         });
 
-        it('should accept CSRF token from x-xsrf-token header', () => {
+        it('should accept CSRF token from x-xsrf-token header', async () => {
             const mockReq = createMockReq({
                 method: 'POST',
                 path: '/api/protected/route',
                 headers: { 'x-xsrf-token': csrfToken },
             });
 
-            csrfProtection(mockReq as Request, mockRes as Response, mockNext);
+            await csrfProtection(mockReq as Request, mockRes as Response, mockNext);
 
             expect(mockNext).toHaveBeenCalled();
         });
 
-        it('should accept CSRF token from body', () => {
+        it('should accept CSRF token from body', async () => {
             const mockReq = createMockReq({
                 method: 'POST',
                 path: '/api/protected/route',
                 body: { _csrf: csrfToken },
             });
 
-            csrfProtection(mockReq as Request, mockRes as Response, mockNext);
+            await csrfProtection(mockReq as Request, mockRes as Response, mockNext);
 
             expect(mockNext).toHaveBeenCalled();
         });
 
-        it('should reject invalid CSRF token', () => {
+        it('should reject invalid CSRF token', async () => {
             const mockReq = createMockReq({
                 method: 'POST',
                 path: '/api/protected/route',
                 headers: { 'x-csrf-token': 'invalid-token' },
             });
 
-            csrfProtection(mockReq as Request, mockRes as Response, mockNext);
+            await csrfProtection(mockReq as Request, mockRes as Response, mockNext);
 
             expect(mockRes.status).toHaveBeenCalledWith(403);
             expect(mockNext).not.toHaveBeenCalled();
@@ -182,9 +182,9 @@ describe('CSRF Middleware', () => {
     });
 
     describe('csrfTokenEndpoint', () => {
-        it('should return CSRF token in response', () => {
+        it('should return CSRF token in response', async () => {
             const mockReq = createMockReq();
-            csrfTokenEndpoint(mockReq as Request, mockRes as Response);
+            await csrfTokenEndpoint(mockReq as Request, mockRes as Response);
 
             expect(mockRes.json).toHaveBeenCalledWith(
                 expect.objectContaining({

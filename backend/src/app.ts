@@ -16,6 +16,7 @@ import guestRoutes from "./routes/guest.routes";
 import verificationRoutes from "./routes/verification.routes";
 import { PaymentSubscriber } from "./subscribers/PaymentSubscriber";
 import { AppError, getErrorMessage, getErrorStatus } from "./types/common";
+import { initRedis, closeRedis, isRedisConnected } from "./services/redis.service";
 
 const app = express();
 const isProduction = process.env.NODE_ENV === "production";
@@ -112,6 +113,7 @@ interface HealthStatus {
     status: "OK" | "Error";
     timestamp: string;
     database: "Connected" | "Disconnected";
+    redis: "Connected" | "Disconnected" | "Fallback";
 }
 
 app.get("/", (req, res) => {
@@ -122,7 +124,8 @@ app.get("/health", async (req, res) => {
     const health: HealthStatus = {
         status: "OK",
         timestamp: new Date().toISOString(),
-        database: "Connected"
+        database: "Connected",
+        redis: isRedisConnected() ? "Connected" : "Fallback"
     };
     try {
         await AppDataSource.query("SELECT 1");
@@ -136,10 +139,16 @@ app.get("/health", async (req, res) => {
 const PORT = process.env.PORT || 3000;
 
 AppDataSource.initialize()
-    .then(() => {
+    .then(async () => {
         if (!isProduction) {
             console.log("Data Source has been initialized!");
         }
+
+        // Initialize Redis (non-blocking, falls back to in-memory if unavailable)
+        await initRedis().catch(() => {
+            console.log('[Redis] Running with in-memory fallback');
+        });
+
         const server = app.listen(PORT, () => {
             if (!isProduction) {
                 console.log(`Server is running on port ${PORT}`);
@@ -153,6 +162,7 @@ AppDataSource.initialize()
                 console.log("HTTP server closed.");
             });
             try {
+                await closeRedis();
                 if (AppDataSource.isInitialized) {
                     await AppDataSource.destroy();
                     console.log("Database connection closed.");
