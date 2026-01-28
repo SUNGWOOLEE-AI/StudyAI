@@ -4,6 +4,7 @@ import { Product } from "../entities/Product";
 import { PaymentVerifiedEvent } from "../events/PaymentVerifiedEvent";
 import { CompletePaymentDto } from "../dto/CompletePaymentDto";
 import { EventEmitter } from "events";
+import { getErrorMessage } from "../../../types/common";
 
 // PortOne API Response Types
 interface PortOnePaymentResponse {
@@ -194,9 +195,9 @@ export class PaymentService extends EventEmitter {
                 paid_at: payment.paid_at,
                 receipt_url: payment.receipt_url,
             };
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error('[PaymentModule] PortOne API error:', error);
-            return { status: "failed", amount: 0, error_message: error.message };
+            return { status: "failed", amount: 0, error_message: getErrorMessage(error) };
         }
     }
 

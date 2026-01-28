@@ -1,5 +1,8 @@
 import { Request, Response } from "express";
 import { OAuthService } from "../services/oauth.service";
+import { getErrorMessage } from "../types/common";
+
+const isProduction = process.env.NODE_ENV === 'production';
 
 export class OAuthController {
     private oauthService = new OAuthService();
@@ -8,10 +11,10 @@ export class OAuthController {
         try {
             const { url } = await this.oauthService.getGoogleAuthUrl();
             res.redirect(url);
-        } catch (error: any) {
+        } catch (error: unknown) {
             res.status(500).json({
                 success: false,
-                message: process.env.NODE_ENV === 'production' ? 'OAuth error' : error.message,
+                message: isProduction ? 'OAuth error' : getErrorMessage(error),
             });
         }
     };
@@ -40,10 +43,10 @@ export class OAuthController {
 
             const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
             res.redirect(`${frontendUrl}/oauth/callback?token=${accessToken}&provider=google`);
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error("Google OAuth error:", error);
             const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
-            const errorMsg = process.env.NODE_ENV === 'production' ? 'Authentication failed' : error.message;
+            const errorMsg = isProduction ? 'Authentication failed' : getErrorMessage(error);
             res.redirect(`${frontendUrl}/login?error=${encodeURIComponent(errorMsg)}`);
         }
     };
@@ -52,10 +55,10 @@ export class OAuthController {
         try {
             const { url } = await this.oauthService.getKakaoAuthUrl();
             res.redirect(url);
-        } catch (error: any) {
+        } catch (error: unknown) {
             res.status(500).json({
                 success: false,
-                message: process.env.NODE_ENV === 'production' ? 'OAuth error' : error.message,
+                message: isProduction ? 'OAuth error' : getErrorMessage(error),
             });
         }
     };
@@ -84,10 +87,10 @@ export class OAuthController {
 
             const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
             res.redirect(`${frontendUrl}/oauth/callback?token=${accessToken}&provider=kakao`);
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error("Kakao OAuth error:", error);
             const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
-            const errorMsg = process.env.NODE_ENV === 'production' ? 'Authentication failed' : error.message;
+            const errorMsg = isProduction ? 'Authentication failed' : getErrorMessage(error);
             res.redirect(`${frontendUrl}/login?error=${encodeURIComponent(errorMsg)}`);
         }
     };
@@ -96,10 +99,10 @@ export class OAuthController {
         try {
             const { url } = await this.oauthService.getNaverAuthUrl();
             res.redirect(url);
-        } catch (error: any) {
+        } catch (error: unknown) {
             res.status(500).json({
                 success: false,
-                message: process.env.NODE_ENV === 'production' ? 'OAuth error' : error.message,
+                message: isProduction ? 'OAuth error' : getErrorMessage(error),
             });
         }
     };
@@ -128,10 +131,10 @@ export class OAuthController {
 
             const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
             res.redirect(`${frontendUrl}/oauth/callback?token=${accessToken}&provider=naver`);
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error("Naver OAuth error:", error);
             const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
-            const errorMsg = process.env.NODE_ENV === 'production' ? 'Authentication failed' : error.message;
+            const errorMsg = isProduction ? 'Authentication failed' : getErrorMessage(error);
             res.redirect(`${frontendUrl}/login?error=${encodeURIComponent(errorMsg)}`);
         }
     };

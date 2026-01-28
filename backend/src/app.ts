@@ -15,6 +15,7 @@ import consentRoutes from "./routes/consent.routes";
 import guestRoutes from "./routes/guest.routes";
 import verificationRoutes from "./routes/verification.routes";
 import { PaymentSubscriber } from "./subscribers/PaymentSubscriber";
+import { AppError, getErrorMessage, getErrorStatus } from "./types/common";
 
 const app = express();
 const isProduction = process.env.NODE_ENV === "production";
@@ -99,10 +100,10 @@ app.use("/api/guest", guestRoutes);
 app.use("/api/verification", verificationRoutes);
 
 // Global Express error handler - catch unhandled route errors
-app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
-    console.error("Unhandled Express Error:", err.message || err);
-    res.status(err.status || 500).json({
-        error: isProduction ? "Internal Server Error" : err.message,
+app.use((err: AppError, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    console.error("Unhandled Express Error:", getErrorMessage(err));
+    res.status(getErrorStatus(err)).json({
+        error: isProduction ? "Internal Server Error" : getErrorMessage(err),
     });
 });
 

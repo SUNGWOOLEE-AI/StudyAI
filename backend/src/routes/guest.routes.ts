@@ -1,6 +1,7 @@
 import { Router, Request, Response } from "express";
 import { GuestInfoController } from "../controllers/guest-info.controller";
 import { createGuestToken } from "../services/guest-token.service";
+import { getErrorMessage } from "../types/common";
 
 const router = Router();
 const guestInfoController = new GuestInfoController();
@@ -27,8 +28,8 @@ router.post("/token", async (req: Request, res: Response) => {
         }
 
         res.json({ success: true, token: result.token });
-    } catch (error: any) {
-        res.status(500).json({ success: false, message: error.message });
+    } catch (error: unknown) {
+        res.status(500).json({ success: false, message: getErrorMessage(error) });
     }
 });
 

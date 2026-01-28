@@ -30,12 +30,11 @@ export const AppDataSource = new DataSource({
     logging: process.env.DB_LOGGING === "true",
     entities: [
         User, StudentRecord, AnalysisJob, PromptTemplate,
-        "src/entities/**/*.ts",
         Product, PaymentTransaction, UserEntitlement,
         PrivacyConsent, StudentBasicInfo,
         AuditLog, RecordRevision, AnalysisGuideline,
         VerificationCode
     ],
-    migrations: ["src/migrations/**/*.ts"],
-    subscribers: ["src/subscribers/**/*.ts"],
+    migrations: [],
+    subscribers: [],
 });

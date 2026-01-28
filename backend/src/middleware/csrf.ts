@@ -1,10 +1,20 @@
 import { Request, Response, NextFunction } from 'express';
 import Tokens from 'csrf';
+import { JwtPayload } from '../types/common';
+
+interface CsrfSecret {
+    secret: string;
+    createdAt: number;
+}
+
+interface RequestWithUser extends Request {
+    user?: JwtPayload;
+}
 
 const tokens = new Tokens();
 
 // In-memory store for CSRF secrets (use Redis in production for multi-instance)
-const csrfSecrets = new Map<string, { secret: string; createdAt: number }>();
+const csrfSecrets = new Map<string, CsrfSecret>();
 const SECRET_TTL = 2 * 60 * 60 * 1000; // 2 hours
 
 // Cleanup expired secrets periodically
@@ -32,7 +42,7 @@ function getOrCreateSecret(sessionKey: string): string {
 
 // Get session key from request (use JWT sub or IP as fallback)
 function getSessionKey(req: Request): string {
-    const user = (req as any).user;
+    const user = (req as RequestWithUser).user;
     if (user?.sub) return `user:${user.sub}`;
 
     const ip = req.ip || req.socket.remoteAddress || 'unknown';

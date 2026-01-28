@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import { ConsentService, ConsentInput } from "../services/consent.service";
 import { ConsentType } from "../entities/PrivacyConsent";
 import { AuthenticatedRequest } from "../middleware/auth";
+import { getErrorMessage } from "../types/common";
 
 export class ConsentController {
     private consentService = new ConsentService();
@@ -40,10 +41,10 @@ export class ConsentController {
                 success: true,
                 data: results,
             });
-        } catch (error: any) {
+        } catch (error: unknown) {
             res.status(500).json({
                 success: false,
-                message: error.message,
+                message: getErrorMessage(error),
             });
         }
     };
@@ -67,10 +68,10 @@ export class ConsentController {
                 success: true,
                 data: statuses,
             });
-        } catch (error: any) {
+        } catch (error: unknown) {
             res.status(500).json({
                 success: false,
-                message: error.message,
+                message: getErrorMessage(error),
             });
         }
     };
@@ -94,10 +95,10 @@ export class ConsentController {
                 success: true,
                 data: result,
             });
-        } catch (error: any) {
+        } catch (error: unknown) {
             res.status(500).json({
                 success: false,
-                message: error.message,
+                message: getErrorMessage(error),
             });
         }
     };
@@ -130,10 +131,10 @@ export class ConsentController {
                 success: true,
                 message: "Consent revoked successfully",
             });
-        } catch (error: any) {
+        } catch (error: unknown) {
             res.status(500).json({
                 success: false,
-                message: error.message,
+                message: getErrorMessage(error),
             });
         }
     };
@@ -157,10 +158,10 @@ export class ConsentController {
                 success: true,
                 data: history,
             });
-        } catch (error: any) {
+        } catch (error: unknown) {
             res.status(500).json({
                 success: false,
-                message: error.message,
+                message: getErrorMessage(error),
             });
         }
     };

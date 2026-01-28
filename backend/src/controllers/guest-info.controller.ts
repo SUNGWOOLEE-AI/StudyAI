@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import { GuestInfoService, GuestInfoInput } from "../services/guest-info.service";
 import { ConsentService } from "../services/consent.service";
 import { isVerified } from "../services/verification.service";
+import { getErrorMessage } from "../types/common";
 
 export class GuestInfoController {
     private guestInfoService = new GuestInfoService();
@@ -77,10 +78,10 @@ export class GuestInfoController {
                     },
                 },
             });
-        } catch (error: any) {
+        } catch (error: unknown) {
             res.status(500).json({
                 success: false,
-                message: error.message,
+                message: getErrorMessage(error),
             });
         }
     };
@@ -137,10 +138,10 @@ export class GuestInfoController {
                     createdAt: info.createdAt,
                 },
             });
-        } catch (error: any) {
+        } catch (error: unknown) {
             res.status(500).json({
                 success: false,
-                message: error.message,
+                message: getErrorMessage(error),
             });
         }
     };
@@ -172,10 +173,10 @@ export class GuestInfoController {
                     canProceed: isValid && consentStatus.hasAll,
                 },
             });
-        } catch (error: any) {
+        } catch (error: unknown) {
             res.status(500).json({
                 success: false,
-                message: error.message,
+                message: getErrorMessage(error),
             });
         }
     };
@@ -231,10 +232,10 @@ export class GuestInfoController {
                 success: true,
                 data: updated,
             });
-        } catch (error: any) {
+        } catch (error: unknown) {
             res.status(500).json({
                 success: false,
-                message: error.message,
+                message: getErrorMessage(error),
             });
         }
     };

@@ -1,3 +1,4 @@
+{
     "active_provider": "deepseek",
     "claude_cli": {
         "model": "claude-3-opus-20240229",
