@@ -85,6 +85,19 @@ export class AIService {
         this.log("AIService Initialized");
     }
 
+    // Sanitize user input to prevent prompt injection
+    private sanitizeForPrompt(text: string): string {
+        return text
+            .replace(/```/g, '')           // Remove code blocks
+            .replace(/#{3,}/g, '')         // Remove markdown headers
+            .replace(/<\/?[^>]+(>|$)/g, '') // Remove HTML tags
+            .replace(/\[INST\]/gi, '')     // Remove instruction markers
+            .replace(/\[\/INST\]/gi, '')
+            .replace(/<<SYS>>/gi, '')
+            .replace(/<<\/SYS>>/gi, '')
+            .slice(0, 100000);             // Limit input size
+    }
+
     private log(message: string, ...args: unknown[]) {
         if (!this.isProduction) {
             console.log(`[AI] ${message}`, ...args);
@@ -183,7 +196,8 @@ export class AIService {
             await this.jobRepository.save(job);
 
             const promptsDir = path.join(process.cwd(), "prompts");
-            const studentData = (job.studentRecord.parsedData as any)?.text || "No text data";
+            const rawStudentData = (job.studentRecord.parsedData as any)?.text || "No text data";
+            const studentData = this.sanitizeForPrompt(rawStudentData);
 
             // Update progress helper (safe - never throws)
             const updateProgress = async (phase: string, current: number, total: number, message: string) => {
@@ -282,8 +296,8 @@ export class AIService {
 
             for (let i = 0; i < extractedSubjects.length; i++) {
                 const subjectData = extractedSubjects[i];
-                const subjectName = subjectData.subject_name;
-                const rawText = subjectData.raw_text;
+                const subjectName = this.sanitizeForPrompt(subjectData.subject_name || '');
+                const rawText = this.sanitizeForPrompt(subjectData.raw_text || '');
 
                 try {
                     await updateProgress('analysis', i, totalSubjects, `[${i + 1}/${totalSubjects}] ${subjectName} 분석 중...`);

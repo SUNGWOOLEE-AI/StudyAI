@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { GuestInfoService, GuestInfoInput } from "../services/guest-info.service";
 import { ConsentService } from "../services/consent.service";
+import { isVerified } from "../services/verification.service";
 
 export class GuestInfoController {
     private guestInfoService = new GuestInfoService();
@@ -87,11 +88,30 @@ export class GuestInfoController {
     getGuestInfo = async (req: Request, res: Response): Promise<void> => {
         try {
             const { sessionId } = req.params;
+            const verificationId = req.query.verificationId as string;
 
             if (!sessionId) {
                 res.status(400).json({
                     success: false,
                     message: "Session ID is required",
+                });
+                return;
+            }
+
+            // Require verification to access guest info (prevent enumeration)
+            if (!verificationId) {
+                res.status(401).json({
+                    success: false,
+                    message: "Verification required",
+                });
+                return;
+            }
+
+            const verified = await isVerified(verificationId);
+            if (!verified) {
+                res.status(401).json({
+                    success: false,
+                    message: "Invalid verification",
                 });
                 return;
             }
@@ -163,12 +183,30 @@ export class GuestInfoController {
     updateGuestInfo = async (req: Request, res: Response): Promise<void> => {
         try {
             const { sessionId } = req.params;
-            const { studentName, schoolName, grade, contactPhone, contactEmail } = req.body;
+            const { studentName, schoolName, grade, contactPhone, contactEmail, verificationId } = req.body;
 
             if (!sessionId) {
                 res.status(400).json({
                     success: false,
                     message: "Session ID is required",
+                });
+                return;
+            }
+
+            // Require verification to update guest info
+            if (!verificationId) {
+                res.status(401).json({
+                    success: false,
+                    message: "Verification required",
+                });
+                return;
+            }
+
+            const verified = await isVerified(verificationId);
+            if (!verified) {
+                res.status(401).json({
+                    success: false,
+                    message: "Invalid verification",
                 });
                 return;
             }

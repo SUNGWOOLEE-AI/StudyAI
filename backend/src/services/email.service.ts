@@ -11,6 +11,16 @@ class EmailService {
         this.initialize();
     }
 
+    // Mask email for logging (hide middle part)
+    private maskEmail(email: string): string {
+        const [local, domain] = email.split('@');
+        if (!domain) return '***';
+        const maskedLocal = local.length > 2
+            ? local[0] + '*'.repeat(local.length - 2) + local[local.length - 1]
+            : '**';
+        return `${maskedLocal}@${domain}`;
+    }
+
     private initialize() {
         const smtpHost = process.env.SMTP_HOST;
         const smtpUser = process.env.SMTP_USER;
@@ -90,7 +100,7 @@ class EmailService {
                 html,
             });
 
-            console.log(`[EmailService] 이메일 발송 성공: ${to}`);
+            console.log(`[EmailService] 이메일 발송 성공: ${this.isDevelopment ? to : this.maskEmail(to)}`);
             return true;
         } catch (error) {
             console.error(`[EmailService] 이메일 발송 실패:`, error);

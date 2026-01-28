@@ -29,9 +29,12 @@ process.on("uncaughtException", (error) => {
 });
 
 // CORS 설정 - 프로덕션에서는 허용된 origin만
+if (isProduction && !process.env.CORS_ORIGINS) {
+    console.warn("⚠️ WARNING: CORS_ORIGINS not set in production!");
+}
 const corsOptions: cors.CorsOptions = {
     origin: isProduction
-        ? (process.env.CORS_ORIGINS || "").split(",").filter(Boolean)
+        ? (process.env.CORS_ORIGINS || "").split(",").filter(s => s.trim().length > 0)
         : true,
     credentials: true,
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],

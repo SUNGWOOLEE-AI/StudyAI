@@ -13,14 +13,33 @@ const AuthContext = createContext<AuthContextType | null>(null);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const [user, setUser] = useState<any>(() => {
-        const savedUser = localStorage.getItem('user');
-        return savedUser ? JSON.parse(savedUser) : null;
+        try {
+            const savedUser = localStorage.getItem('user');
+            if (!savedUser) return null;
+            const parsed = JSON.parse(savedUser);
+            // Basic validation
+            if (!parsed || !parsed.id || !parsed.email) {
+                localStorage.removeItem('user');
+                return null;
+            }
+            return parsed;
+        } catch {
+            localStorage.removeItem('user');
+            return null;
+        }
     });
-    const [token, setToken] = useState<string | null>(localStorage.getItem('token'));
-
-    // Simplified: rely on login to set user or fetch from API if needed
+    const [token, setToken] = useState<string | null>(() => {
+        const t = localStorage.getItem('token');
+        // Basic JWT format check (3 parts separated by dots)
+        if (t && t.split('.').length !== 3) {
+            localStorage.removeItem('token');
+            return null;
+        }
+        return t;
+    });
 
     const login = (newToken: string, newUser: any) => {
+        if (!newToken || !newUser?.id) return;
         localStorage.setItem('token', newToken);
         localStorage.setItem('user', JSON.stringify(newUser));
         setToken(newToken);

@@ -17,18 +17,6 @@ export interface AuthenticatedRequest extends Request {
 }
 
 export const authMiddleware = (req: Request, res: Response, next: NextFunction): void => {
-    // Guest user bypass - allow demo/trial access without authentication
-    const guestUserId = req.query.userId as string || req.body?.userId;
-    if (guestUserId && guestUserId.startsWith('guest-')) {
-        (req as AuthenticatedRequest).user = {
-            sub: guestUserId,
-            email: `${guestUserId}@guest.local`,
-            role: 'guest'
-        };
-        next();
-        return;
-    }
-
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
         res.status(401).json({ success: false, message: "Unauthorized: No token provided" });
@@ -38,7 +26,20 @@ export const authMiddleware = (req: Request, res: Response, next: NextFunction):
     const token = authHeader.split(" ")[1];
 
     try {
-        const decoded = jwt.verify(token, secret) as AuthenticatedRequest["user"];
+        const decoded = jwt.verify(token, secret) as any;
+
+        // Handle guest tokens (type: 'guest') - issued after verification
+        if (decoded.type === 'guest') {
+            (req as AuthenticatedRequest).user = {
+                sub: decoded.sub,
+                email: `${decoded.sub}@guest.local`,
+                role: 'guest'
+            };
+            next();
+            return;
+        }
+
+        // Regular user token
         (req as AuthenticatedRequest).user = decoded;
         next();
     } catch (error) {

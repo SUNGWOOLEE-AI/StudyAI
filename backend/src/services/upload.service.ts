@@ -9,6 +9,10 @@ export class UploadService {
     private recordRepository = AppDataSource.getRepository(StudentRecord);
     private userRepository = AppDataSource.getRepository(User);
 
+    private readonly MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
+    private readonly ALLOWED_MIMETYPES = ['application/pdf'];
+    private readonly PDF_MAGIC_BYTES = Buffer.from([0x25, 0x50, 0x44, 0x46]); // %PDF
+
     async uploadFile(userId: string, file: Express.Multer.File) {
         // Guest user bypass - allow demo/trial access without database user
         const isGuest = userId.startsWith('guest-');
@@ -19,8 +23,23 @@ export class UploadService {
             if (!user) throw new Error("User not found");
         }
 
+        // File validation
+        if (!file) throw new Error("No file uploaded");
+        if (file.size > this.MAX_FILE_SIZE) {
+            throw new Error(`File too large. Maximum size is ${this.MAX_FILE_SIZE / 1024 / 1024}MB`);
+        }
+        if (!this.ALLOWED_MIMETYPES.includes(file.mimetype)) {
+            throw new Error("Invalid file type. Only PDF files are allowed");
+        }
+
         // EXTRACT TEXT FROM PDF
         const dataBuffer = fs.readFileSync(file.path);
+
+        // Verify PDF magic bytes (actual file content check)
+        if (!dataBuffer.subarray(0, 4).equals(this.PDF_MAGIC_BYTES)) {
+            fs.unlinkSync(file.path); // Clean up invalid file
+            throw new Error("Invalid PDF file. File content does not match PDF format");
+        }
         let parsedText = "";
 
         try {
@@ -59,6 +78,15 @@ export class UploadService {
         const record = this.recordRepository.create(recordData);
 
         await this.recordRepository.save(record);
+
+        // Clean up uploaded file after processing (privacy)
+        try {
+            if (fs.existsSync(file.path)) {
+                fs.unlinkSync(file.path);
+            }
+        } catch (cleanupErr) {
+            console.error('[Upload] Failed to cleanup temp file:', cleanupErr);
+        }
 
         return record;
     }

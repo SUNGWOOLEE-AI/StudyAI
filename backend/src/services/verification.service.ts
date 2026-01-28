@@ -2,8 +2,43 @@ import { AppDataSource } from '../config/data-source';
 import { VerificationCode, VerificationType, VerificationPurpose } from '../entities/VerificationCode';
 import { LessThan, MoreThan } from 'typeorm';
 import { emailService } from './email.service';
+import { aligoService } from './aligo.service';
 
 const verificationRepo = AppDataSource.getRepository(VerificationCode);
+
+// IP-based rate limiting (in-memory, resets on restart)
+const ipAttempts: Map<string, { count: number; resetAt: number }> = new Map();
+const IP_MAX_ATTEMPTS = 20;
+const IP_WINDOW_MS = 60 * 60 * 1000; // 1 hour
+
+function checkIpRateLimit(ip: string): boolean {
+    const now = Date.now();
+    const record = ipAttempts.get(ip);
+
+    if (!record || now > record.resetAt) {
+        ipAttempts.set(ip, { count: 1, resetAt: now + IP_WINDOW_MS });
+        return true;
+    }
+
+    if (record.count >= IP_MAX_ATTEMPTS) {
+        return false;
+    }
+
+    record.count++;
+    return true;
+}
+
+// Cleanup expired codes every hour
+setInterval(async () => {
+    try {
+        const deleted = await cleanupExpiredCodes();
+        if (deleted > 0) {
+            console.log(`[Verification] Cleaned up ${deleted} expired codes`);
+        }
+    } catch (e) {
+        console.error('[Verification] Cleanup error:', e);
+    }
+}, 60 * 60 * 1000);
 
 // 6자리 랜덤 숫자 생성
 function generateCode(): string {
@@ -17,6 +52,15 @@ export async function sendVerificationCode(
     purpose: VerificationPurpose,
     ipAddress?: string
 ): Promise<{ success: boolean; message: string; expiresIn: number }> {
+    // IP rate limit check
+    if (ipAddress && !checkIpRateLimit(ipAddress)) {
+        return {
+            success: false,
+            message: '너무 많은 요청입니다. 1시간 후에 다시 시도해주세요.',
+            expiresIn: 0
+        };
+    }
+
     // 1분 내 재발송 방지
     const recentCode = await verificationRepo.findOne({
         where: {
@@ -165,22 +209,9 @@ async function sendEmailCode(email: string, code: string): Promise<void> {
 }
 
 async function sendSmsCode(phone: string, code: string): Promise<void> {
-    // SMS 서비스 연동 (현재는 콘솔 출력 - CoolSMS, Twilio 등 연동 가능)
-    // 프로덕션에서는 실제 SMS API 연동 필요
-    console.log(`\n${'='.repeat(50)}`);
-    console.log(`[SMS 발송 - 개발 모드]`);
-    console.log(`To: ${phone}`);
-    console.log(`Code: ${code}`);
-    console.log(`${'='.repeat(50)}\n`);
-
-    // CoolSMS 연동 예시 (환경변수 설정 시 활성화)
-    // if (process.env.COOLSMS_API_KEY) {
-    //     const coolsms = require('coolsms-node-sdk').default;
-    //     const messageService = new coolsms(process.env.COOLSMS_API_KEY, process.env.COOLSMS_API_SECRET);
-    //     await messageService.sendOne({
-    //         to: phone,
-    //         from: process.env.COOLSMS_SENDER,
-    //         text: `[StudyAI] 인증번호: ${code}`
-    //     });
-    // }
+    // 알리고 SMS 서비스 사용
+    const success = await aligoService.sendVerificationCode(phone, code);
+    if (!success) {
+        console.error(`[Verification] SMS 발송 실패: ${phone}`);
+    }
 }

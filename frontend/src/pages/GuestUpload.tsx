@@ -1,22 +1,26 @@
-import { useState } from 'react';
-import { Container, Title, Paper, Group, Text, Progress, Stack, rem, ThemeIcon, Flex, Loader, Timeline, Button, Overlay, ScrollArea, Badge, Code, Stepper } from '@mantine/core';
+import { useState, useEffect } from 'react';
+import { Container, Title, Paper, Group, Text, Progress, Stack, rem, ThemeIcon, Flex, Loader, Timeline, Button, Overlay, ScrollArea, Badge, Code, Stepper, Divider, Anchor } from '@mantine/core';
 import { Dropzone } from '@mantine/dropzone';
-import { IconUpload, IconFileText, IconCheck, IconSearch, IconUserOff, IconAlertTriangle, IconX, IconShieldCheck } from '@tabler/icons-react';
+import { IconUpload, IconFileText, IconCheck, IconSearch, IconUserOff, IconAlertTriangle, IconX, IconShieldCheck, IconLock, IconMail } from '@tabler/icons-react';
 import client from '../api/client';
 import { useNavigate } from 'react-router-dom';
 import { GuestVerificationForm } from '../components/auth/GuestVerificationForm';
-import { ConsentModal } from '../components/consent/ConsentModal';
 
-type Step = 'verify' | 'consent' | 'upload' | 'processing';
+type Step = 'verify' | 'upload' | 'processing';
+
+interface VerifiedData {
+    name: string;
+    email: string;
+    phone: string;
+    verificationId: string;
+}
 
 export function GuestUploadPage() {
     const navigate = useNavigate();
     const [currentStep, setCurrentStep] = useState<Step>('verify');
-    const [verifiedData, setVerifiedData] = useState<{ name: string; email: string; phone: string; verificationId: string } | null>(null);
     const [guestSessionId, setGuestSessionId] = useState<string>('');
-    const [consentModalOpened, setConsentModalOpened] = useState(false);
-    const [consentSubmitting, setConsentSubmitting] = useState(false);
-    const [consentError, setConsentError] = useState<string>('');
+    const [guestToken, setGuestToken] = useState<string>('');
+    const [verifiedData, setVerifiedData] = useState<VerifiedData | null>(null);
 
     const [active, setActive] = useState(0);
     const [uploadProgress, setUploadProgress] = useState(0);
@@ -25,60 +29,47 @@ export function GuestUploadPage() {
     const [errorLogs, setErrorLogs] = useState<string[]>([]);
     const [showErrorOverlay, setShowErrorOverlay] = useState(false);
     const [detailedProgress, setDetailedProgress] = useState<{ phase: string; current: number; total: number; message: string } | null>(null);
+    const [pollIntervalId, setPollIntervalId] = useState<ReturnType<typeof setInterval> | null>(null);
 
-    const handleVerified = async (data: { name: string; email: string; phone: string; verificationId: string }) => {
+    // Cleanup polling interval on unmount
+    useEffect(() => {
+        return () => {
+            if (pollIntervalId) clearInterval(pollIntervalId);
+        };
+    }, [pollIntervalId]);
+
+    const handleVerified = async (data: VerifiedData) => {
         setVerifiedData(data);
-
-        // 게스트 세션 생성
         try {
-            const response = await client.post('/guest/info', {
-                studentName: data.name,
-                schoolName: '미입력',
-                contactPhone: data.phone,
-                contactEmail: data.email,
+            // Generate cryptographically secure session ID
+            const sessionId = `guest-${crypto.randomUUID()}`;
+
+            // Get real JWT token from backend after verification
+            const res = await client.post('/guest/token', {
+                sessionId,
                 verificationId: data.verificationId,
             });
 
-            if (response.data.success) {
-                setGuestSessionId(response.data.data.sessionId);
-                setCurrentStep('consent');
-                setConsentModalOpened(true);
-            }
-        } catch (error: any) {
-            console.error('Guest session creation failed:', error);
-        }
-    };
-
-    const handleConsentSubmit = async (consents: { type: string; isConsented: boolean; text: string }[]) => {
-        setConsentSubmitting(true);
-        setConsentError('');
-
-        try {
-            const response = await client.post('/consent', {
-                guestSessionId,
-                consents: consents.map(c => ({
-                    consentType: c.type,
-                    isConsented: c.isConsented,
-                    consentText: c.text,
-                    consentVersion: '1.0'
-                }))
-            });
-
-            if (response.data.success) {
-                setConsentModalOpened(false);
+            if (res.data.success && res.data.token) {
+                setGuestSessionId(sessionId);
+                setGuestToken(res.data.token);
                 setCurrentStep('upload');
             } else {
-                setConsentError(response.data.message || '동의 처리 중 오류가 발생했습니다.');
+                setStatusMessage('게스트 토큰 발급 실패. 다시 시도해주세요.');
             }
         } catch (error: any) {
-            setConsentError(error.message || '동의 처리 중 오류가 발생했습니다.');
-        } finally {
-            setConsentSubmitting(false);
+            console.error('Token error:', error);
+            setStatusMessage('게스트 토큰 발급 실패. 다시 시도해주세요.');
         }
     };
 
     const handleDrop = async (files: File[]) => {
         if (files.length === 0) return;
+        if (!guestToken) {
+            setStatusMessage('인증이 필요합니다.');
+            return;
+        }
+
         const file = files[0];
 
         try {
@@ -89,11 +80,16 @@ export function GuestUploadPage() {
             const formData = new FormData();
             formData.append('file', file);
             formData.append('userId', guestSessionId);
+            if (verifiedData) {
+                formData.append('guestName', verifiedData.name);
+                formData.append('guestEmail', verifiedData.email);
+                formData.append('verificationId', verifiedData.verificationId);
+            }
 
-            const GUEST_HEADERS = { 'Authorization': 'Bearer dummy-token' };
+            const authHeaders = { 'Authorization': `Bearer ${guestToken}` };
 
-            const uploadRes = await client.post(`/upload?userId=${guestSessionId}`, formData, {
-                headers: GUEST_HEADERS,
+            const uploadRes = await client.post('/upload', formData, {
+                headers: authHeaders,
                 onUploadProgress: (progressEvent: any) => {
                     const percent = Math.round((progressEvent.loaded * 100) / (progressEvent.total || 1));
                     setUploadProgress(percent);
@@ -104,11 +100,11 @@ export function GuestUploadPage() {
             setActive(2);
             setStatusMessage('AI가 생기부 데이터를 분석 및 정제하고 있습니다...');
 
-            const analyzeRes = await client.post(`/ai/analyze?userId=${guestSessionId}`, {
+            const analyzeRes = await client.post('/ai/analyze', {
                 userId: guestSessionId,
                 studentRecordId: recordId,
                 jobType: 'overall'
-            }, { headers: GUEST_HEADERS });
+            }, { headers: authHeaders });
 
             const jobId = analyzeRes.data.job.id;
             pollStatus(jobId);
@@ -123,10 +119,10 @@ export function GuestUploadPage() {
     };
 
     const pollStatus = async (jobId: string) => {
-        const GUEST_HEADERS = { 'Authorization': 'Bearer dummy-token' };
+        const authHeaders = { 'Authorization': `Bearer ${guestToken}` };
         const interval = setInterval(async () => {
             try {
-                const res = await client.get(`/ai/status/${jobId}?userId=${guestSessionId}`, { headers: GUEST_HEADERS });
+                const res = await client.get(`/ai/status/${jobId}`, { headers: authHeaders });
                 const job = res.data.job;
 
                 if (job.result?.errorLogs && job.result.errorLogs.length > 0) {
@@ -150,11 +146,13 @@ export function GuestUploadPage() {
 
                 if (job.status === 'completed') {
                     clearInterval(interval);
+                    setPollIntervalId(null);
                     setAnalysisProgress(100);
                     setStatusMessage('분석 완료! 리포트로 이동합니다.');
                     setTimeout(() => navigate(`/guest-report?jobId=${jobId}`), 1000);
                 } else if (job.status === 'failed') {
                     clearInterval(interval);
+                    setPollIntervalId(null);
                     setStatusMessage(`분석 실패: ${job.errorMessage}`);
                     if (job.result?.errorLogs && job.result.errorLogs.length > 0) {
                         setErrorLogs(job.result.errorLogs);
@@ -163,22 +161,23 @@ export function GuestUploadPage() {
                 }
             } catch (e) {
                 clearInterval(interval);
+                setPollIntervalId(null);
             }
         }, 2000);
+        setPollIntervalId(interval);
     };
 
     const getStepperActive = () => {
         switch (currentStep) {
             case 'verify': return 0;
-            case 'consent': return 1;
-            case 'upload': return 2;
-            case 'processing': return 3;
+            case 'upload': return 1;
+            case 'processing': return 2;
             default: return 0;
         }
     };
 
     return (
-        <div style={{ backgroundColor: '#F0F9FF', minHeight: '100vh', padding: '60px 0' }}>
+        <div style={{ backgroundColor: '#F0F9FF', minHeight: '100vh', padding: 'clamp(20px, 5vw, 60px) 0' }}>
             <Container size="md">
                 <Stack gap="xl">
                     <header style={{ textAlign: 'center' }}>
@@ -186,54 +185,36 @@ export function GuestUploadPage() {
                             <ThemeIcon size="lg" radius="xl" color="cyan" variant="filled"><IconUserOff /></ThemeIcon>
                             <Title order={1} size={rem(36)} fw={800} c="cyan.8">비회원 무료 체험</Title>
                         </Group>
-                        <Text c="dimmed" size="lg">이메일 또는 휴대폰 인증 후 AI 생기부 분석을 즉시 체험해보세요.</Text>
+                        <Text c="dimmed" size="lg">이메일 인증 후 생기부 PDF를 업로드하면 AI가 즉시 분석해 드립니다.</Text>
                     </header>
 
-                    <Paper shadow="md" p={40} radius="lg" withBorder style={{ borderColor: 'var(--mantine-color-cyan-3)' }}>
+                    <Paper shadow="md" p={{ base: 'md', sm: 40 }} radius="lg" withBorder style={{ borderColor: 'var(--mantine-color-cyan-3)' }}>
                         <Stepper active={getStepperActive()} color="cyan" size="sm" mb="xl">
-                            <Stepper.Step label="본인 인증" icon={<IconShieldCheck size={18} />} />
-                            <Stepper.Step label="동의" icon={<IconCheck size={18} />} />
+                            <Stepper.Step label="인증" icon={<IconMail size={18} />} />
                             <Stepper.Step label="업로드" icon={<IconUpload size={18} />} />
                             <Stepper.Step label="분석" icon={<IconSearch size={18} />} />
                         </Stepper>
 
                         {currentStep === 'verify' && (
-                            <Paper p="xl" withBorder radius="lg" bg="gray.0">
-                                <Stack gap="lg">
-                                    <Text fw={600} size="lg" ta="center">
-                                        이름과 연락처를 입력하고 본인 인증을 진행해주세요
-                                    </Text>
-                                    <GuestVerificationForm
-                                        onVerified={handleVerified}
-                                    />
-                                </Stack>
-                            </Paper>
-                        )}
+                            <Stack gap="lg">
+                                <Paper p="md" bg="cyan.0" radius="md" withBorder={false}>
+                                    <Group gap="xs" align="flex-start" wrap="nowrap">
+                                        <ThemeIcon color="cyan" variant="light" size="sm" mt={3}><IconCheck size={14} /></ThemeIcon>
+                                        <Text size="sm" c="cyan.9">
+                                            이메일 인증만으로 간편하게 무료 체험을 시작할 수 있습니다.
+                                        </Text>
+                                    </Group>
+                                </Paper>
 
-                        {currentStep === 'consent' && (
-                            <Paper p="xl" withBorder radius="lg" bg="gray.0">
-                                <Stack align="center" gap="md">
-                                    <ThemeIcon size={60} radius="xl" color="cyan" variant="light">
-                                        <IconShieldCheck size={32} />
-                                    </ThemeIcon>
-                                    <Text fw={600} size="lg">개인정보 수집 및 이용 동의가 필요합니다</Text>
-                                    <Text size="sm" c="dimmed" ta="center">
-                                        서비스 이용을 위해 개인정보 수집 및 이용에 동의해주세요.
-                                    </Text>
-                                    <Button
-                                        color="cyan"
-                                        size="md"
-                                        leftSection={<IconShieldCheck size={18} />}
-                                        onClick={() => setConsentModalOpened(true)}
-                                    >
-                                        동의하기
-                                    </Button>
-                                </Stack>
-                            </Paper>
+                                <GuestVerificationForm
+                                    onVerified={handleVerified}
+                                    emailOnly={true}
+                                />
+                            </Stack>
                         )}
 
                         {currentStep === 'upload' && (
-                            <Flex gap="xl" direction={{ base: 'column', sm: 'row' }}>
+                            <Flex gap={{ base: 'md', sm: 'xl' }} direction={{ base: 'column', sm: 'row' }}>
                                 <Stack style={{ flex: 1 }} gap="lg">
                                     <Paper p="md" bg="cyan.0" radius="md" withBorder={false}>
                                         <Group gap="xs" align="flex-start" wrap="nowrap">
@@ -247,7 +228,15 @@ export function GuestUploadPage() {
                                         <Group gap="xs" align="flex-start" wrap="nowrap">
                                             <ThemeIcon color="green" variant="light" size="sm" mt={3}><IconCheck size={14} /></ThemeIcon>
                                             <Text size="sm" c="green.9">
-                                                {verifiedData?.name}님, 인증 완료 및 동의가 완료되었습니다.
+                                                인증 완료: {verifiedData?.email}
+                                            </Text>
+                                        </Group>
+                                    </Paper>
+                                    <Paper p="md" bg="orange.0" radius="md" withBorder={false}>
+                                        <Group gap="xs" align="flex-start" wrap="nowrap">
+                                            <ThemeIcon color="orange" variant="light" size="sm" mt={3}><IconCheck size={14} /></ThemeIcon>
+                                            <Text size="sm" c="orange.9">
+                                                업로드된 파일은 분석 후 자동 삭제됩니다.
                                             </Text>
                                         </Group>
                                     </Paper>
@@ -260,7 +249,7 @@ export function GuestUploadPage() {
                                         accept={['application/pdf']}
                                         radius="lg"
                                     >
-                                        <Stack align="center" gap="sm" style={{ pointerEvents: 'none', padding: '40px 0' }}>
+                                        <Stack align="center" gap="sm" style={{ pointerEvents: 'none', padding: '20px 0' }}>
                                             <IconUpload size={52} stroke={1.5} color="var(--mantine-color-cyan-6)" />
                                             <Text size="xl" inline fw={700}>PDF 파일을 끌어다 놓으세요</Text>
                                             <Text size="sm" c="dimmed">또는 클릭하여 파일 선택</Text>
@@ -357,21 +346,43 @@ export function GuestUploadPage() {
                             </>
                         )}
                     </Paper>
+
+                    {/* Footer */}
+                    <Paper p="xl" radius="lg" bg="white" shadow="sm" mt="xl">
+                        <Stack gap="md">
+                            <Group justify="center" gap="xl">
+                                <Group gap="xs">
+                                    <IconShieldCheck size={18} color="var(--mantine-color-cyan-6)" />
+                                    <Text size="sm" c="dimmed">개인정보보호</Text>
+                                </Group>
+                                <Group gap="xs">
+                                    <IconLock size={18} color="var(--mantine-color-cyan-6)" />
+                                    <Text size="sm" c="dimmed">SSL 암호화</Text>
+                                </Group>
+                            </Group>
+
+                            <Divider />
+
+                            <Stack gap="xs" align="center">
+                                <Text fw={700} size="lg" c="cyan.7">입시X</Text>
+                                <Group gap="md" justify="center">
+                                    <Anchor href="/privacy" size="xs" c="dimmed">개인정보처리방침</Anchor>
+                                    <Text size="xs" c="dimmed">|</Text>
+                                    <Anchor href="/terms" size="xs" c="dimmed">이용약관</Anchor>
+                                    <Text size="xs" c="dimmed">|</Text>
+                                    <Anchor href="mailto:support@ipsix.kr" size="xs" c="dimmed">문의하기</Anchor>
+                                </Group>
+                                <Text size="xs" c="dimmed" ta="center">
+                                    상호: 입시X | 대표: 이성우
+                                </Text>
+                                <Text size="xs" c="dimmed" ta="center">
+                                    © 2026 입시X. All rights reserved.
+                                </Text>
+                            </Stack>
+                        </Stack>
+                    </Paper>
                 </Stack>
             </Container>
-
-            <ConsentModal
-                opened={consentModalOpened}
-                onClose={() => {
-                    setConsentModalOpened(false);
-                    if (currentStep === 'consent') {
-                        setCurrentStep('verify');
-                    }
-                }}
-                onSubmit={handleConsentSubmit}
-                loading={consentSubmitting}
-                error={consentError}
-            />
         </div>
     );
 }
