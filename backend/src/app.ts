@@ -17,24 +17,25 @@ import verificationRoutes from "./routes/verification.routes";
 import { PaymentSubscriber } from "./subscribers/PaymentSubscriber";
 import { AppError, getErrorMessage, getErrorStatus } from "./types/common";
 import { initRedis, closeRedis, isRedisConnected } from "./services/redis.service";
+import logger, { logError } from "./services/logger.service";
 
 const app = express();
 const isProduction = process.env.NODE_ENV === "production";
 
 // Global error handlers - prevent server crashes from unhandled errors
 process.on("unhandledRejection", (reason, promise) => {
-    console.error("Unhandled Rejection at:", promise, "reason:", reason);
+    logger.error("Unhandled Rejection", { promise: String(promise), reason });
 });
 
 process.on("uncaughtException", (error) => {
-    console.error("Uncaught Exception:", error);
+    logError(error, { context: "Uncaught Exception" });
     // Give time to log, then exit (PM2/nodemon will restart)
     setTimeout(() => process.exit(1), 1000);
 });
 
 // CORS 설정 - 프로덕션에서는 허용된 origin만
 if (isProduction && !process.env.CORS_ORIGINS) {
-    console.warn("⚠️ WARNING: CORS_ORIGINS not set in production!");
+    logger.warn("CORS_ORIGINS not set in production!");
 }
 const corsOptions: cors.CorsOptions = {
     origin: isProduction
@@ -82,7 +83,7 @@ app.use(cookieParser());
 if (isProduction || process.env.ENABLE_CSRF === 'true') {
     app.use(csrfTokenProvider);
     app.use(csrfProtection);
-    console.log('[Security] CSRF protection enabled');
+    logger.info("CSRF protection enabled");
 }
 
 // CSRF token endpoint (always available for SPA to fetch token)
@@ -102,7 +103,7 @@ app.use("/api/verification", verificationRoutes);
 
 // Global Express error handler - catch unhandled route errors
 app.use((err: AppError, req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    console.error("Unhandled Express Error:", getErrorMessage(err));
+    logError(err, { path: req.path, method: req.method });
     res.status(getErrorStatus(err)).json({
         error: isProduction ? "Internal Server Error" : getErrorMessage(err),
     });
@@ -140,35 +141,31 @@ const PORT = process.env.PORT || 3000;
 
 AppDataSource.initialize()
     .then(async () => {
-        if (!isProduction) {
-            console.log("Data Source has been initialized!");
-        }
+        logger.info("Database initialized");
 
         // Initialize Redis (non-blocking, falls back to in-memory if unavailable)
         await initRedis().catch(() => {
-            console.log('[Redis] Running with in-memory fallback');
+            logger.info("Redis unavailable, using in-memory fallback");
         });
 
         const server = app.listen(PORT, () => {
-            if (!isProduction) {
-                console.log(`Server is running on port ${PORT}`);
-            }
+            logger.info(`Server started on port ${PORT}`);
         });
 
         // Graceful shutdown - Windows에서 좀비 프로세스 방지
         const shutdown = async (signal: string) => {
-            console.log(`\n${signal} received. Shutting down gracefully...`);
+            logger.info(`${signal} received, shutting down gracefully`);
             server.close(() => {
-                console.log("HTTP server closed.");
+                logger.info("HTTP server closed");
             });
             try {
                 await closeRedis();
                 if (AppDataSource.isInitialized) {
                     await AppDataSource.destroy();
-                    console.log("Database connection closed.");
+                    logger.info("Database connection closed");
                 }
             } catch (err) {
-                console.error("Error during shutdown:", err);
+                logError(err, { context: "shutdown" });
             }
             process.exit(0);
         };
@@ -177,7 +174,7 @@ AppDataSource.initialize()
         process.on("SIGINT", () => shutdown("SIGINT"));
     })
     .catch((err) => {
-        console.error("Error during Data Source initialization", err);
+        logError(err, { context: "Data Source initialization" });
         process.exit(1);
     });
 

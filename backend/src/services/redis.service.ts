@@ -1,4 +1,5 @@
 import Redis from 'ioredis';
+import { logRedis, logError } from './logger.service';
 
 // Redis connection singleton
 let redisClient: Redis | null = null;
@@ -30,7 +31,7 @@ export async function initRedis(): Promise<boolean> {
             maxRetriesPerRequest: 3,
             retryStrategy: (times) => {
                 if (times > 3) {
-                    console.warn('[Redis] Max retries reached, falling back to in-memory storage');
+                    logRedis('Max retries reached, falling back to in-memory storage');
                     return null; // Stop retrying
                 }
                 return Math.min(times * 100, 3000);
@@ -39,12 +40,12 @@ export async function initRedis(): Promise<boolean> {
         });
 
         redisClient.on('error', (err) => {
-            console.error('[Redis] Connection error:', err.message);
+            logError(err, { context: 'Redis connection' });
             isRedisAvailable = false;
         });
 
         redisClient.on('connect', () => {
-            console.log('[Redis] Connected successfully');
+            logRedis('Connected successfully');
             isRedisAvailable = true;
         });
 
@@ -53,11 +54,11 @@ export async function initRedis(): Promise<boolean> {
         // Test connection
         await redisClient.ping();
         isRedisAvailable = true;
-        console.log('[Redis] Connection established');
+        logRedis('Connection established');
 
         return true;
     } catch (error) {
-        console.warn('[Redis] Connection failed, using in-memory fallback');
+        logRedis('Connection failed, using in-memory fallback');
         isRedisAvailable = false;
         return false;
     }
@@ -97,7 +98,7 @@ export async function setCsrfSecret(sessionKey: string, data: CsrfSecret): Promi
             );
             return;
         } catch (error) {
-            console.error('[Redis] CSRF set error, using fallback');
+            logRedis('CSRF set error, using fallback');
         }
     }
     // Fallback to in-memory
@@ -113,7 +114,7 @@ export async function getCsrfSecret(sessionKey: string): Promise<CsrfSecret | nu
             }
             return null;
         } catch (error) {
-            console.error('[Redis] CSRF get error, using fallback');
+            logRedis('CSRF get error, using fallback');
         }
     }
     // Fallback to in-memory
@@ -140,7 +141,7 @@ export async function setOAuthState(state: string, data: OAuthStateData): Promis
             );
             return;
         } catch (error) {
-            console.error('[Redis] OAuth state set error, using fallback');
+            logRedis('OAuth state set error, using fallback');
         }
     }
     // Fallback to in-memory
@@ -158,7 +159,7 @@ export async function getOAuthState(state: string): Promise<OAuthStateData | nul
             }
             return null;
         } catch (error) {
-            console.error('[Redis] OAuth state get error, using fallback');
+            logRedis('OAuth state get error, using fallback');
         }
     }
     // Fallback to in-memory
@@ -175,7 +176,7 @@ export async function deleteOAuthState(state: string): Promise<void> {
             await redisClient.del(OAUTH_STATE_PREFIX + state);
             return;
         } catch (error) {
-            console.error('[Redis] OAuth state delete error');
+            logRedis('OAuth state delete error');
         }
     }
     oauthStateFallback.delete(state);
@@ -216,6 +217,6 @@ export async function closeRedis(): Promise<void> {
         await redisClient.quit();
         redisClient = null;
         isRedisAvailable = false;
-        console.log('[Redis] Connection closed');
+        logRedis('Connection closed');
     }
 }

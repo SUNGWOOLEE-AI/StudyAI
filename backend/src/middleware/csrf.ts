@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import Tokens from 'csrf';
 import { JwtPayload } from '../types/common';
 import { getCsrfSecret, setCsrfSecret } from '../services/redis.service';
+import { logError, logSecurity } from '../services/logger.service';
 
 interface RequestWithUser extends Request {
     user?: JwtPayload;
@@ -84,7 +85,7 @@ export async function csrfTokenProvider(req: Request, res: Response, next: NextF
 
         next();
     } catch (error) {
-        console.error('[CSRF] Token provider error:', error);
+        logError(error, { context: 'CSRF token provider' });
         next();
     }
 }
@@ -123,7 +124,7 @@ export async function csrfProtection(req: Request, res: Response, next: NextFunc
 
         next();
     } catch (error) {
-        console.error('[CSRF] Protection error:', error);
+        logError(error, { context: 'CSRF protection' });
         res.status(500).json({ success: false, message: 'CSRF validation error' });
     }
 }
@@ -137,7 +138,7 @@ export async function csrfTokenEndpoint(req: Request, res: Response): Promise<vo
 
         res.json({ csrfToken: token });
     } catch (error) {
-        console.error('[CSRF] Token endpoint error:', error);
+        logError(error, { context: 'CSRF token endpoint' });
         res.status(500).json({ success: false, message: 'Failed to generate CSRF token' });
     }
 }
