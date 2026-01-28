@@ -131,8 +131,16 @@ export async function sendVerificationCode(
 export async function verifyCode(
     target: string,
     code: string,
-    purpose: VerificationPurpose
+    purpose: VerificationPurpose,
+    ipAddress?: string
 ): Promise<{ success: boolean; message: string; verificationId?: string }> {
+    // IP rate limit check for verification attempts
+    if (ipAddress && !checkIpRateLimit(ipAddress)) {
+        return {
+            success: false,
+            message: '너무 많은 요청입니다. 1시간 후에 다시 시도해주세요.'
+        };
+    }
     const verification = await verificationRepo.findOne({
         where: {
             target,

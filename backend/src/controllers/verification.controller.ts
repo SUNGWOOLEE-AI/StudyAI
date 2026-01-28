@@ -81,7 +81,8 @@ export async function confirmVerification(req: Request, res: Response) {
             });
         }
 
-        const result = await verifyCode(target, code, purpose);
+        const ipAddress = req.ip || req.headers['x-forwarded-for'] as string;
+        const result = await verifyCode(target, code, purpose, ipAddress);
 
         return res.status(result.success ? 200 : 400).json(result);
     } catch (error) {

@@ -1,6 +1,39 @@
 import { AppDataSource } from "../config/data-source";
 import { User } from "../entities/User";
 import jwt from "jsonwebtoken";
+import crypto from "crypto";
+
+// In-memory state store (use Redis in production)
+const oauthStates = new Map<string, { provider: string; createdAt: number }>();
+const STATE_TTL = 10 * 60 * 1000; // 10 minutes
+
+// Cleanup expired states
+setInterval(() => {
+    const now = Date.now();
+    for (const [key, value] of oauthStates.entries()) {
+        if (now - value.createdAt > STATE_TTL) {
+            oauthStates.delete(key);
+        }
+    }
+}, 5 * 60 * 1000); // Every 5 minutes
+
+function generateState(provider: string): string {
+    const state = crypto.randomBytes(32).toString('hex');
+    oauthStates.set(state, { provider, createdAt: Date.now() });
+    return state;
+}
+
+function validateState(state: string, expectedProvider: string): boolean {
+    const entry = oauthStates.get(state);
+    if (!entry) return false;
+    if (entry.provider !== expectedProvider) return false;
+    if (Date.now() - entry.createdAt > STATE_TTL) {
+        oauthStates.delete(state);
+        return false;
+    }
+    oauthStates.delete(state); // One-time use
+    return true;
+}
 
 export interface OAuthProfile {
     provider: string;
@@ -37,15 +70,20 @@ export interface NaverTokenResponse {
 export class OAuthService {
     private userRepository = AppDataSource.getRepository(User);
 
-    async getGoogleAuthUrl(): Promise<string> {
+    async getGoogleAuthUrl(): Promise<{ url: string; state: string }> {
         const clientId = process.env.GOOGLE_CLIENT_ID;
         const redirectUri = process.env.GOOGLE_REDIRECT_URI;
         const scope = encodeURIComponent("openid email profile");
+        const state = generateState('google');
 
-        return `https://accounts.google.com/o/oauth2/v2/auth?client_id=${clientId}&redirect_uri=${redirectUri}&response_type=code&scope=${scope}&access_type=offline&prompt=consent`;
+        const url = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${clientId}&redirect_uri=${redirectUri}&response_type=code&scope=${scope}&access_type=offline&prompt=consent&state=${state}`;
+        return { url, state };
     }
 
-    async handleGoogleCallback(code: string): Promise<{ user: User; accessToken: string }> {
+    async handleGoogleCallback(code: string, state: string): Promise<{ user: User; accessToken: string }> {
+        if (!validateState(state, 'google')) {
+            throw new Error('Invalid or expired OAuth state');
+        }
         const tokenResponse = await this.getGoogleTokens(code);
         const profile = await this.getGoogleProfile(tokenResponse.access_token);
 
@@ -90,14 +128,19 @@ export class OAuthService {
         return response.json();
     }
 
-    async getKakaoAuthUrl(): Promise<string> {
+    async getKakaoAuthUrl(): Promise<{ url: string; state: string }> {
         const clientId = process.env.KAKAO_CLIENT_ID;
         const redirectUri = process.env.KAKAO_REDIRECT_URI;
+        const state = generateState('kakao');
 
-        return `https://kauth.kakao.com/oauth/authorize?client_id=${clientId}&redirect_uri=${redirectUri}&response_type=code`;
+        const url = `https://kauth.kakao.com/oauth/authorize?client_id=${clientId}&redirect_uri=${redirectUri}&response_type=code&state=${state}`;
+        return { url, state };
     }
 
-    async handleKakaoCallback(code: string): Promise<{ user: User; accessToken: string }> {
+    async handleKakaoCallback(code: string, state: string): Promise<{ user: User; accessToken: string }> {
+        if (!validateState(state, 'kakao')) {
+            throw new Error('Invalid or expired OAuth state');
+        }
         const tokenResponse = await this.getKakaoTokens(code);
         const profile = await this.getKakaoProfile(tokenResponse.access_token);
 
@@ -142,15 +185,19 @@ export class OAuthService {
         return response.json();
     }
 
-    async getNaverAuthUrl(): Promise<string> {
+    async getNaverAuthUrl(): Promise<{ url: string; state: string }> {
         const clientId = process.env.NAVER_CLIENT_ID;
         const redirectUri = process.env.NAVER_REDIRECT_URI;
-        const state = Math.random().toString(36).substring(7);
+        const state = generateState('naver');
 
-        return `https://nid.naver.com/oauth2.0/authorize?response_type=code&client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri!)}&state=${state}`;
+        const url = `https://nid.naver.com/oauth2.0/authorize?response_type=code&client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri!)}&state=${state}`;
+        return { url, state };
     }
 
     async handleNaverCallback(code: string, state: string): Promise<{ user: User; accessToken: string }> {
+        if (!validateState(state, 'naver')) {
+            throw new Error('Invalid or expired OAuth state');
+        }
         const tokenResponse = await this.getNaverTokens(code, state);
         const profile = await this.getNaverProfile(tokenResponse.access_token);
 

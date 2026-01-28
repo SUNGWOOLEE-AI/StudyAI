@@ -3,8 +3,10 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
+import cookieParser from "cookie-parser";
 import { AppDataSource } from "./config/data-source";
 import { authMiddleware } from "./middleware/auth";
+import { csrfTokenProvider, csrfProtection, csrfTokenEndpoint } from "./middleware/csrf";
 import authRoutes from "./routes/auth.routes";
 import uploadRoutes from "./routes/upload.routes";
 import aiRoutes from "./routes/ai.routes";
@@ -42,9 +44,47 @@ const corsOptions: cors.CorsOptions = {
 };
 
 app.use(cors(corsOptions));
-app.use(helmet());
+app.use(helmet({
+    contentSecurityPolicy: isProduction ? {
+        directives: {
+            defaultSrc: ["'self'"],
+            scriptSrc: ["'self'"],
+            styleSrc: ["'self'", "'unsafe-inline'"],
+            imgSrc: ["'self'", "data:", "https:"],
+            connectSrc: ["'self'", process.env.CORS_ORIGINS || ""],
+            fontSrc: ["'self'"],
+            objectSrc: ["'none'"],
+            mediaSrc: ["'self'"],
+            frameSrc: ["'none'"],
+        },
+    } : false,
+    crossOriginEmbedderPolicy: isProduction,
+    crossOriginOpenerPolicy: isProduction,
+    crossOriginResourcePolicy: isProduction ? { policy: "same-site" } : false,
+    dnsPrefetchControl: { allow: false },
+    frameguard: { action: "deny" },
+    hidePoweredBy: true,
+    hsts: isProduction ? { maxAge: 31536000, includeSubDomains: true, preload: true } : false,
+    ieNoOpen: true,
+    noSniff: true,
+    originAgentCluster: true,
+    permittedCrossDomainPolicies: { permittedPolicies: "none" },
+    referrerPolicy: { policy: "strict-origin-when-cross-origin" },
+    xssFilter: true,
+}));
 app.use(morgan(isProduction ? "combined" : "dev"));
 app.use(express.json({ limit: "10mb" }));
+app.use(cookieParser());
+
+// CSRF Protection (only enabled in production by default, or if explicitly enabled)
+if (isProduction || process.env.ENABLE_CSRF === 'true') {
+    app.use(csrfTokenProvider);
+    app.use(csrfProtection);
+    console.log('[Security] CSRF protection enabled');
+}
+
+// CSRF token endpoint (always available for SPA to fetch token)
+app.get("/api/csrf-token", csrfTokenEndpoint);
 
 // Initialize Subscribers
 new PaymentSubscriber();

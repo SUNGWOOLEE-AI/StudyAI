@@ -6,19 +6,19 @@ export class OAuthController {
 
     getGoogleAuthUrl = async (req: Request, res: Response): Promise<void> => {
         try {
-            const url = await this.oauthService.getGoogleAuthUrl();
+            const { url } = await this.oauthService.getGoogleAuthUrl();
             res.redirect(url);
         } catch (error: any) {
             res.status(500).json({
                 success: false,
-                message: error.message,
+                message: process.env.NODE_ENV === 'production' ? 'OAuth error' : error.message,
             });
         }
     };
 
     handleGoogleCallback = async (req: Request, res: Response): Promise<void> => {
         try {
-            const { code } = req.query;
+            const { code, state } = req.query;
 
             if (!code || typeof code !== "string") {
                 res.status(400).json({
@@ -28,32 +28,41 @@ export class OAuthController {
                 return;
             }
 
-            const { user, accessToken } = await this.oauthService.handleGoogleCallback(code);
+            if (!state || typeof state !== "string") {
+                res.status(400).json({
+                    success: false,
+                    message: "State parameter is required",
+                });
+                return;
+            }
+
+            const { user, accessToken } = await this.oauthService.handleGoogleCallback(code, state);
 
             const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
             res.redirect(`${frontendUrl}/oauth/callback?token=${accessToken}&provider=google`);
         } catch (error: any) {
             console.error("Google OAuth error:", error);
             const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
-            res.redirect(`${frontendUrl}/login?error=${encodeURIComponent(error.message)}`);
+            const errorMsg = process.env.NODE_ENV === 'production' ? 'Authentication failed' : error.message;
+            res.redirect(`${frontendUrl}/login?error=${encodeURIComponent(errorMsg)}`);
         }
     };
 
     getKakaoAuthUrl = async (req: Request, res: Response): Promise<void> => {
         try {
-            const url = await this.oauthService.getKakaoAuthUrl();
+            const { url } = await this.oauthService.getKakaoAuthUrl();
             res.redirect(url);
         } catch (error: any) {
             res.status(500).json({
                 success: false,
-                message: error.message,
+                message: process.env.NODE_ENV === 'production' ? 'OAuth error' : error.message,
             });
         }
     };
 
     handleKakaoCallback = async (req: Request, res: Response): Promise<void> => {
         try {
-            const { code } = req.query;
+            const { code, state } = req.query;
 
             if (!code || typeof code !== "string") {
                 res.status(400).json({
@@ -63,25 +72,34 @@ export class OAuthController {
                 return;
             }
 
-            const { user, accessToken } = await this.oauthService.handleKakaoCallback(code);
+            if (!state || typeof state !== "string") {
+                res.status(400).json({
+                    success: false,
+                    message: "State parameter is required",
+                });
+                return;
+            }
+
+            const { user, accessToken } = await this.oauthService.handleKakaoCallback(code, state);
 
             const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
             res.redirect(`${frontendUrl}/oauth/callback?token=${accessToken}&provider=kakao`);
         } catch (error: any) {
             console.error("Kakao OAuth error:", error);
             const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
-            res.redirect(`${frontendUrl}/login?error=${encodeURIComponent(error.message)}`);
+            const errorMsg = process.env.NODE_ENV === 'production' ? 'Authentication failed' : error.message;
+            res.redirect(`${frontendUrl}/login?error=${encodeURIComponent(errorMsg)}`);
         }
     };
 
     getNaverAuthUrl = async (req: Request, res: Response): Promise<void> => {
         try {
-            const url = await this.oauthService.getNaverAuthUrl();
+            const { url } = await this.oauthService.getNaverAuthUrl();
             res.redirect(url);
         } catch (error: any) {
             res.status(500).json({
                 success: false,
-                message: error.message,
+                message: process.env.NODE_ENV === 'production' ? 'OAuth error' : error.message,
             });
         }
     };
@@ -98,17 +116,23 @@ export class OAuthController {
                 return;
             }
 
-            const { user, accessToken } = await this.oauthService.handleNaverCallback(
-                code,
-                (state as string) || ""
-            );
+            if (!state || typeof state !== "string") {
+                res.status(400).json({
+                    success: false,
+                    message: "State parameter is required",
+                });
+                return;
+            }
+
+            const { user, accessToken } = await this.oauthService.handleNaverCallback(code, state);
 
             const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
             res.redirect(`${frontendUrl}/oauth/callback?token=${accessToken}&provider=naver`);
         } catch (error: any) {
             console.error("Naver OAuth error:", error);
             const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
-            res.redirect(`${frontendUrl}/login?error=${encodeURIComponent(error.message)}`);
+            const errorMsg = process.env.NODE_ENV === 'production' ? 'Authentication failed' : error.message;
+            res.redirect(`${frontendUrl}/login?error=${encodeURIComponent(errorMsg)}`);
         }
     };
 }
