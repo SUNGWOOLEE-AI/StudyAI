@@ -17,20 +17,20 @@ import verificationRoutes from "./routes/verification.routes";
 import { PaymentSubscriber } from "./subscribers/PaymentSubscriber";
 import { AppError, getErrorMessage, getErrorStatus } from "./types/common";
 import { initRedis, closeRedis, isRedisConnected } from "./services/redis.service";
-import logger, { logError } from "./services/logger.service";
+import logger, { logError, logCriticalError, logErrorWithAlert } from "./services/logger.service";
 
 const app = express();
 const isProduction = process.env.NODE_ENV === "production";
 
 // Global error handlers - prevent server crashes from unhandled errors
 process.on("unhandledRejection", (reason, promise) => {
-    logger.error("Unhandled Rejection", { promise: String(promise), reason });
+    logCriticalError(reason, { type: "Unhandled Rejection", promise: String(promise) });
 });
 
 process.on("uncaughtException", (error) => {
-    logError(error, { context: "Uncaught Exception" });
-    // Give time to log, then exit (PM2/nodemon will restart)
-    setTimeout(() => process.exit(1), 1000);
+    logCriticalError(error, { type: "Uncaught Exception" });
+    // Give time to log and send SMS, then exit (PM2/nodemon will restart)
+    setTimeout(() => process.exit(1), 2000);
 });
 
 // CORS 설정 - 프로덕션에서는 허용된 origin만
@@ -103,8 +103,14 @@ app.use("/api/verification", verificationRoutes);
 
 // Global Express error handler - catch unhandled route errors
 app.use((err: AppError, req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    logError(err, { path: req.path, method: req.method });
-    res.status(getErrorStatus(err)).json({
+    const status = getErrorStatus(err);
+    // 500 에러는 SMS 알림
+    if (status >= 500) {
+        logErrorWithAlert(err, { path: req.path, method: req.method });
+    } else {
+        logError(err, { path: req.path, method: req.method });
+    }
+    res.status(status).json({
         error: isProduction ? "Internal Server Error" : getErrorMessage(err),
     });
 });

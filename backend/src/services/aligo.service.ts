@@ -1,6 +1,9 @@
 // 알리고 SMS 서비스 (나중에 API 키 설정 후 활성화)
 // 문서: https://smartsms.aligo.in/admin/api/spec.html
 
+// Note: logger를 직접 import하면 순환 참조 발생 가능
+// 따라서 console.log 유지 (logger가 aligoService를 사용하므로)
+
 interface AligoConfig {
     apiKey: string;
     userId: string;
