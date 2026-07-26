@@ -14,6 +14,7 @@ import {
     ResponsiveContainer
 } from 'recharts';
 import { useReactToPrint } from 'react-to-print';
+import { PRODUCT, COMPANY, COLORS } from '../styles/tokens';
 
 // Custom ErrorBoundary for stable rendering
 class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean; error: Error | null }> {
@@ -58,14 +59,14 @@ const MOCK_DATA = {
     grade: 2,
     semester: 1,
     record_type: "세특",
-    overall_score: 8.7,
-    competency_scores: { "학업역량": 9.2, "탐구역량": 8.5, "전공적합성": 9.5, "자기주도성": 8.0, "공동체역량": 7.5 },
+    overall_score: 87,
+    competency_scores: { "학업역량": 90, "진로역량": 92, "공동체역량": 78 },
     major_alignment_level: "매우 높음",
-    summary_comment: "교과 수학의 파동 함수 개념을 본인의 진로인 전기공학의 핵심 원리와 연결하여 자기주도적으로 심화 탐구한 과정이 매우 우수하게 기술되어 있습니다. 특히 어려운 수식 모델을 포기하지 않고 끝까지 분석해낸 끈기는 대학에서 요구하는 학업 역량과 탐구 의지를 정성적으로 증명하기에 충분합니다.",
+    summary_comment: "교과 수학의 파동 함수 개념을 본인의 진로인 전기공학의 핵심 원리와 연결하여 자기주도적으로 심화 탐구한 과정이 매우 우수하게 기술되어 있습니다. 특히 어려운 수식 모델을 포기하지 않고 끝까지 분석해낸 끈기는 대학에서 요구하는 학업역량(탐구력)과 진로역량을 정성적으로 증명하기에 충분합니다.",
     sentence_analyses: [
-        { text: "함수의 주기성을 탐구하며 파동의 원리에 흥미를 느끼고 전공과 연결함.", role: "동기", competencies: ["학업역량"], evaluation: "보통", improvement_hint: "단순한 '흥미' 보다는 어떤 구체적인 질문에서 탐구 시 시작되었는지 첫 문장을 더 구체화하세요." },
-        { text: "푸리에 변환을 활용하여 복합 파동을 개별 함수로 분리해내는 시뮬레이션을 수행함.", role: "탐구과정", competencies: ["탐구역량", "전공적합성"], evaluation: "강점", improvement_hint: "모델링에 사용된 구체적인 수치나 알고리즘 명칭을 괄호 안에 병기하면 전문성이 강화됩니다." },
-        { text: "복잡한 수식을 포기하지 않고 끝까지 분석하여 문제를 해결함.", role: "태도", competencies: ["자기주도성"], evaluation: "강점", improvement_hint: "분석 과정에서 겪은 가장 큰 난관이 무엇이었는지 한 문장 더 추가하면 완벽합니다." },
+        { text: "함수의 주기성을 탐구하며 파동의 원리에 흥미를 느끼고 전공과 연결함.", role: "동기", competencies: ["학업역량"], evaluation: "보통", improvement_hint: "단순한 '흥미' 보다는 어떤 구체적인 질문에서 탐구가 시작되었는지 첫 문장을 더 구체화하세요." },
+        { text: "푸리에 변환을 활용하여 복합 파동을 개별 함수로 분리해내는 시뮬레이션을 수행함.", role: "탐구과정", competencies: ["학업역량", "진로역량"], evaluation: "강점", improvement_hint: "모델링에 사용된 구체적인 수치나 알고리즘 명칭을 괄호 안에 병기하면 전문성이 강화됩니다." },
+        { text: "복잡한 수식을 포기하지 않고 끝까지 분석하여 문제를 해결함.", role: "심화", competencies: ["학업역량"], evaluation: "강점", improvement_hint: "분석 과정에서 겪은 가장 큰 난관이 무엇이었는지 한 문장 더 추가하면 완벽합니다." },
         { text: "팀원들과 자료를 공유하며 성공적으로 발표를 마무리함.", role: "협력", competencies: ["공동체역량"], evaluation: "약점", improvement_hint: "본인이 팀 내에서 수행한 '독창적인 기여'가 무엇인지 행동 중심의 언어로 보강이 필요합니다." }
     ],
     rewrite_suggestions: [
@@ -91,10 +92,10 @@ export function SampleReportPage() {
     const chartData = Object.entries(data.competency_scores || {}).map(([key, value]) => ({
         subject: key,
         A: Number(value),
-        fullMark: 10,
+        fullMark: 100,
     }));
 
-    const themeColor = "teal";
+    const themeColor = COLORS.primary;
 
     return (
         <ErrorBoundary>
@@ -119,7 +120,7 @@ export function SampleReportPage() {
                 }
                 `}
             </style>
-            <Box bg="gray.1" style={{ minHeight: '100vh', padding: '40px 0' }}>
+            <Box bg="gray.1" style={{ minHeight: '100vh', padding: 'clamp(16px, 4vw, 40px) 0' }}>
                 <Container size="xl" ref={contentRef}>
                     <Stack gap="xl">
                         {/* Sample Badge */}
@@ -133,7 +134,7 @@ export function SampleReportPage() {
                                 <Stack gap={5}>
                                     <Group gap="xs">
                                         <Badge color={themeColor} variant="filled" size="lg">V2.3 PREMIUM</Badge>
-                                        <Text size="sm" c="dimmed" fw={700}>StudyAI Academic Intelligence Report</Text>
+                                        <Text size="sm" c="dimmed" fw={700}>{PRODUCT.name} Academic Intelligence Report</Text>
                                     </Group>
                                     <Title order={1} size={rem(32)} fw={1000} c="gray.9">
                                         {data.student_name}님의 <Text span c={themeColor} inherit>{data.subject_name}</Text> 세특 정밀 분석 리포트
@@ -156,7 +157,7 @@ export function SampleReportPage() {
                         {/* Layer 1: Unified Summary Dashboard */}
                         <Paper shadow="xl" radius="lg" withBorder={false} className="subject-page-container" style={{ overflow: 'hidden' }}>
                             <Grid gutter={0}>
-                                <Grid.Col span={{ base: 12, md: 8 }} p="xl" bg="white" style={{ borderRight: '1px solid var(--mantine-color-gray-2)' }}>
+                                <Grid.Col span={{ base: 12, md: 8 }} p={{ base: 'md', sm: 'xl' }} bg="white" style={{ borderRight: '1px solid var(--mantine-color-gray-2)' }}>
                                     <Stack gap="xl">
                                         <Group justify="space-between">
                                             <Group gap="xs">
@@ -167,7 +168,7 @@ export function SampleReportPage() {
                                                 <Group gap="xs">
                                                     <Text size="sm" fw={800} c={themeColor}>종합 점수 :</Text>
                                                     <Text size="xl" fw={1000} c={themeColor}>{data.overall_score}</Text>
-                                                    <Text size="xs" fw={700} c="dimmed">/ 10</Text>
+                                                    <Text size="xs" fw={700} c="dimmed">/ 100</Text>
                                                 </Group>
                                             </Paper>
                                         </Group>
@@ -204,15 +205,15 @@ export function SampleReportPage() {
                                         </SimpleGrid>
                                     </Stack>
                                 </Grid.Col>
-                                <Grid.Col span={{ base: 12, md: 4 }} p="xl" bg="gray.0">
+                                <Grid.Col span={{ base: 12, md: 4 }} p={{ base: 'md', sm: 'xl' }} bg="gray.0">
                                     <Stack h="100%" justify="center" align="center">
-                                        <Text fw={900} size="md" c="dimmed" mb="md">5대 역량 밸런스</Text>
-                                        <div style={{ width: '100%', height: 320, minWidth: 300 }}>
+                                        <Text fw={900} size="md" c="dimmed" mb="md">3대 평가요소 밸런스</Text>
+                                        <div style={{ width: '100%', height: 'clamp(200px, 40vw, 320px)' }}>
                                             <ResponsiveContainer width="100%" height="100%">
                                                 <RadarChart cx="50%" cy="50%" outerRadius="80%" data={chartData}>
                                                     <PolarGrid stroke="#E2E8F0" />
                                                     <PolarAngleAxis dataKey="subject" tick={{ fontSize: 13, fontWeight: 900, fill: '#64748B' }} />
-                                                    <PolarRadiusAxis angle={30} domain={[0, 10]} tick={false} axisLine={false} />
+                                                    <PolarRadiusAxis angle={30} domain={[0, 100]} tick={false} axisLine={false} />
                                                     <Radar
                                                         name="Score"
                                                         dataKey="A"
@@ -241,10 +242,10 @@ export function SampleReportPage() {
                                 </Stack>
                             </Group>
                             <ScrollArea>
-                                <Table verticalSpacing="lg" horizontalSpacing="xl" withRowBorders style={{ minWidth: 1000 }}>
+                                <Table verticalSpacing="lg" horizontalSpacing="xl" withRowBorders style={{ minWidth: 500 }}>
                                     <Table.Thead bg={`${themeColor}.0`}>
                                         <Table.Tr>
-                                            <Table.Th w={400} style={{ padding: '20px' }}><Text fw={900} size="md">분석 문장 (Sentence)</Text></Table.Th>
+                                            <Table.Th style={{ minWidth: 200, padding: '20px' }}><Text fw={900} size="md">분석 문장 (Sentence)</Text></Table.Th>
                                             <Table.Th><Text fw={900} size="md">역할</Text></Table.Th>
                                             <Table.Th><Text fw={900} size="md">관련 역량</Text></Table.Th>
                                             <Table.Th><Text fw={900} size="md">평가</Text></Table.Th>
@@ -321,7 +322,7 @@ export function SampleReportPage() {
                                                 <div key={key}>
                                                     <Group justify="space-between" mb={8}>
                                                         <Text size="sm" fw={900} c="gray.7">{key}</Text>
-                                                        <Badge variant="outline" color={themeColor}>{val} / 10</Badge>
+                                                        <Badge variant="outline" color={themeColor}>{val} / 100</Badge>
                                                     </Group>
                                                     <Tooltip label={`${val} 점`}>
                                                         <Progress
@@ -379,10 +380,10 @@ export function SampleReportPage() {
                         </Grid>
                     </Stack>
 
-                    <Divider my={50} label="StudyAI Academic Intelligence Report V2.3 (Green Design)" labelPosition="center" />
+                    <Divider my={50} label={`${PRODUCT.name} Academic Intelligence Report V2.3 (Green Design)`} labelPosition="center" />
                     <Text ta="center" c="dimmed" size="xs" pb={40}>
                         본 분석 결과는 공공 가이드라인 및 과거 합격 데이터를 기반으로 생성되었으며, 최종 판단의 책임은 사용자에게 있습니다.<br />
-                        © 2024 StudyAI Premium Academic Consulting Service.
+                        {COMPANY.copyright}
                     </Text>
                 </Container>
             </Box>

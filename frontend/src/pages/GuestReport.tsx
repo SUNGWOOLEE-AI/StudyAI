@@ -1,13 +1,13 @@
 import { useEffect, useState, Component, useRef } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
 import {
-    Container, Title, Grid, Paper, Text, Group, Badge,
+    Container, Title, Paper, Text, Group, Badge,
     Stack, ThemeIcon, Alert, rem,
-    Box, Button, SimpleGrid, Card, Loader
+    Box, Button, Card, Loader, Grid, Divider
 } from '@mantine/core';
 import {
     IconBulb, IconAlertCircle, IconBook,
-    IconChecks, IconDownload, IconUserOff
+    IconChecks, IconDownload, IconUserOff, IconLock
 } from '@tabler/icons-react';
 import {
     Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis,
@@ -15,6 +15,8 @@ import {
 } from 'recharts';
 import { useReactToPrint } from 'react-to-print';
 import client from '../api/client';
+import { PRODUCT, COLORS } from '../styles/tokens';
+import { applySubjectMasking } from '../utils/content-masking';
 
 // Custom ErrorBoundary
 class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean; error: Error | null }> {
@@ -36,7 +38,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boole
                         <Stack align="center">
                             <IconAlertCircle size={48} color="red" />
                             <Title order={3}>오류 발생</Title>
-                            <Text size="sm">{this.state.error?.message}</Text>
+                            <Text size="md">{this.state.error?.message}</Text>
                             <Button mt="md" onClick={() => window.location.reload()}>새로고침</Button>
                         </Stack>
                     </Paper>
@@ -47,13 +49,21 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boole
     }
 }
 
+// 공통 페이지 헤더 컴포넌트
+function PageHeader() {
+    return (
+        <Box mb="sm">
+            <Text size="sm" fw={700} c="cyan.7">
+                {PRODUCT.name} 3.0 증거 기반 세특 분석으로, 입시 전략이 되는 학생부
+            </Text>
+            <Divider size="sm" color="cyan.5" mt={4} />
+        </Box>
+    );
+}
+
 export function GuestReportPage() {
     const [loading, setLoading] = useState(true);
     const [data, setData] = useState<any>(null);
-
-    // Guest Config
-    const GUEST_ID = 'guest-demo-user-001';
-    const GUEST_HEADERS = { 'Authorization': 'Bearer dummy-token' };
 
     // Print functionality
     const contentRef = useRef<HTMLDivElement>(null);
@@ -65,12 +75,36 @@ export function GuestReportPage() {
         const fetchReport = async () => {
             try {
                 setLoading(true);
-                // Fetch the LATEST report for this guest user
-                const res = await client.get(`/ai/latest?userId=${GUEST_ID}`, { headers: GUEST_HEADERS });
 
-                const result = (res.data && res.data.success) ? (res.data.job?.result || {}) : {};
+                // URL에서 jobId 가져오기
+                const urlParams = new URLSearchParams(window.location.search);
+                const jobId = urlParams.get('jobId');
 
-                // Mock fallback if empty (should not happen in real execution flow)
+                // sessionStorage에서 토큰 가져오기
+                const guestToken = sessionStorage.getItem('guestToken');
+
+                if (!jobId || !guestToken) {
+                    console.error('Missing jobId or guestToken');
+                    alert('분석 정보를 찾을 수 없습니다. 다시 업로드해주세요.');
+                    return;
+                }
+
+                const authHeaders = { 'Authorization': `Bearer ${guestToken}` };
+
+                // jobId로 분석 결과 가져오기
+                const res = await client.get(`/ai/status/${jobId}`, { headers: authHeaders });
+
+                const job = res.data?.job;
+
+                if (!job || job.status !== 'completed') {
+                    console.error('Job not completed:', job?.status);
+                    alert('분석이 아직 완료되지 않았습니다.');
+                    return;
+                }
+
+                const result = job.result || {};
+
+                // Mock fallback if empty
                 const mock = {
                     student_name: "비회원(체험)",
                     subject_name: "분석 과목",
@@ -79,7 +113,6 @@ export function GuestReportPage() {
                 };
 
                 let rawScore = Number(result.overall_score || result.total_score || mock.overall_score);
-                if (rawScore > 10) rawScore = Number((rawScore / 10).toFixed(1));
 
                 const normalizedData = {
                     student_basic_info: result.student_basic_info || null,
@@ -96,7 +129,7 @@ export function GuestReportPage() {
                             weakness_bullets: result.weakness_bullets || []
                         }
                     ],
-                    provider: res.data?.job?.provider || "StudyAI Guest Mode",
+                    provider: job.provider || `${PRODUCT.name} Guest Mode`,
                 };
                 setData(normalizedData);
             } catch (e: any) {
@@ -112,165 +145,264 @@ export function GuestReportPage() {
     if (loading) return <Container py={100} ta="center"><Stack align="center"><Loader size="xl" color="cyan" /><Text fw={800} size="lg" c="cyan.8">AI가 결과 리포트를 생성하고 있습니다...</Text></Stack></Container>;
     if (!data) return <Container py={100} ta="center"><Alert color="red" icon={<IconAlertCircle />}>리포트 정보를 불러올 수 없습니다.</Alert></Container>;
 
-    const themeColor = "cyan"; // Use Cyan for Guest Mode to differentiate
+    const themeColor = COLORS.secondary;
 
     return (
         <ErrorBoundary>
             <style type="text/css" media="print">
                 {`
-                @page { size: A4; margin: 15mm; }
+                @page {
+                    size: A4 portrait;
+                    margin: 8mm;
+                }
                 .no-print { display: none !important; }
-                * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-                /* Each subject container becomes a new page */
+                * {
+                    -webkit-print-color-adjust: exact !important;
+                    print-color-adjust: exact !important;
+                }
                 .subject-page-container {
-                    page-break-before: always;
+                    page-break-after: always;
                     page-break-inside: avoid;
-                    break-before: page;
+                    break-after: page;
                     break-inside: avoid;
                 }
-                .subject-page-container:first-of-type {
-                    page-break-before: avoid;
-                    break-before: avoid;
+                .subject-page-container:last-of-type {
+                    page-break-after: avoid;
+                    break-after: avoid;
+                }
+                .print-container {
+                    width: 194mm;
+                    max-width: 194mm;
+                }
+                @media screen and (max-width: 768px) {
+                    .print-container {
+                        width: 100% !important;
+                        max-width: 100% !important;
+                    }
                 }
                 `}
             </style>
-            <Box bg="gray.1" style={{ minHeight: '100vh', padding: '40px 0' }}>
-                <Container size="xl" ref={contentRef}>
-                    <Stack gap="xl">
-                        <Alert color="cyan" variant="filled" icon={<IconUserOff />}>
-                            현재 <strong>비회원 체험 모드</strong>로 리포트를 조회 중입니다. 이 결과는 저장되지 않습니다.
+            <Box bg="gray.1" style={{ minHeight: '100vh', padding: 'clamp(16px, 4vw, 40px) 0' }}>
+                <Container size="md" ref={contentRef} className="print-container">
+                    <Stack gap="md">
+                        {/* 비회원 알림 - 인쇄시 숨김 */}
+                        <Alert color="cyan" variant="filled" icon={<IconUserOff />} className="no-print">
+                            현재 <strong>비회원 체험 모드</strong>로 리포트를 조회 중입니다.
                         </Alert>
-                        {/* Header */}
-                        <Paper p="xl" radius="lg" shadow="sm" withBorder bg="white">
-                            <Group justify="space-between" align="center">
-                                <Stack gap={5}>
-                                    <Group gap="xs">
-                                        <Badge color={themeColor} variant="filled" size="lg">GUEST MODE</Badge>
-                                        <Text size="sm" c="dimmed" fw={700}>StudyAI Lite Report</Text>
-                                    </Group>
-                                    <Title order={1} size={rem(32)} fw={1000} c="gray.9">
-                                        {data.student_basic_info?.name || "학생"}님의 <Text span c={themeColor} inherit>성적부 분석</Text> 리포트
-                                    </Title>
-                                    {data.student_basic_info && (
-                                        <Group gap="sm" mt={5}>
-                                            <Badge variant="outline" color="gray" size="md">{data.student_basic_info.school}</Badge>
-                                            <Badge variant="dot" color={themeColor} size="md">{data.student_basic_info.grade_info}</Badge>
-                                            <Text size="sm" c="dimmed" fw={600}>{data.student_basic_info.attendance_summary}</Text>
-                                        </Group>
-                                    )}
-                                </Stack>
-                                <Button
-                                    leftSection={<IconDownload size={20} />}
-                                    color={themeColor}
-                                    variant="outline"
-                                    radius="md"
-                                    size="md"
-                                    onClick={() => handlePrint()}
-                                    className="no-print"
-                                >
-                                    PDF 저장
-                                </Button>
-                            </Group>
-                        </Paper>
 
-                        <Paper p="xl" radius="lg" shadow="sm" withBorder bg="white">
-                            <Stack gap="sm">
-                                <Group gap="xs">
-                                    <IconBulb size={24} color="var(--mantine-color-cyan-7)" />
-                                    <Title order={2} size="h3" fw={900}>종합 총평</Title>
+                        {/* 회원가입 유도 배너 */}
+                        <Alert color="orange" variant="light" icon={<IconLock size={20} />} className="no-print">
+                            <Text fw={700}>일부 콘텐츠가 마스킹 처리되어 있습니다.</Text>
+                            <Text size="sm">회원가입 후 결제하면 전체 분석 결과와 PDF 다운로드를 이용할 수 있습니다.</Text>
+                        </Alert>
+
+                        {/* 헤더 - 첫 페이지 */}
+                        <Paper p="md" radius="lg" shadow="sm" withBorder bg="white" className="subject-page-container">
+                            <Stack gap="md">
+                                {/* 페이지 헤더 */}
+                                <PageHeader />
+
+                                <Group justify="space-between" align="flex-start">
+                                    <Stack gap={3}>
+                                        <Badge color={themeColor} variant="filled" size="lg">생기부 분석 리포트</Badge>
+                                        <Title order={1} size={rem(28)} fw={1000} c="gray.9">
+                                            {data.student_basic_info?.name || "학생"}님의 <Text span c={themeColor} inherit>학생부 종합 분석</Text>
+                                        </Title>
+                                    </Stack>
+                                    <Button
+                                        leftSection={<IconLock size={18} />}
+                                        color="gray"
+                                        variant="outline"
+                                        radius="md"
+                                        size="md"
+                                        disabled
+                                        className="no-print"
+                                    >
+                                        PDF (회원 전용)
+                                    </Button>
                                 </Group>
-                                <Text size="lg" fw={700} style={{ lineHeight: 1.8 }}>
-                                    {data.overall_summary || "전반적으로 우수한 학업 태도와 탐구 열정을 보여주고 있습니다."}
-                                </Text>
+
+                                {/* 학생 기본정보 카드 */}
+                                {data.student_basic_info && (
+                                    <Paper p="md" radius="md" bg="gray.0" withBorder>
+                                        <Grid gutter="md">
+                                            <Grid.Col span={{ base: 12, sm: 6 }}>
+                                                <Stack gap={8}>
+                                                    <Group gap="xs">
+                                                        <Text size="sm" c="dimmed" fw={600} style={{ minWidth: 50 }}>학교</Text>
+                                                        <Text size="md" fw={800} c="dark">{data.student_basic_info.school || '-'}</Text>
+                                                    </Group>
+                                                    <Group gap="xs">
+                                                        <Text size="sm" c="dimmed" fw={600} style={{ minWidth: 50 }}>학년</Text>
+                                                        <Text size="md" fw={800} c="dark">{data.student_basic_info.grade_info || data.student_basic_info.grade || '-'}</Text>
+                                                    </Group>
+                                                    <Group gap="xs">
+                                                        <Text size="sm" c="dimmed" fw={600} style={{ minWidth: 50 }}>성명</Text>
+                                                        <Text size="md" fw={800} c="dark">{data.student_basic_info.name || '-'}</Text>
+                                                    </Group>
+                                                </Stack>
+                                            </Grid.Col>
+                                            <Grid.Col span={{ base: 12, sm: 6 }}>
+                                                <Stack gap={8}>
+                                                    {data.student_basic_info.enrollment_date && (
+                                                        <Group gap="xs">
+                                                            <Text size="sm" c="dimmed" fw={600} style={{ minWidth: 60 }}>입학일</Text>
+                                                            <Text size="md" fw={800} c="dark">{data.student_basic_info.enrollment_date}</Text>
+                                                        </Group>
+                                                    )}
+                                                    {data.student_basic_info.curriculum && (
+                                                        <Group gap="xs">
+                                                            <Text size="sm" c="dimmed" fw={600} style={{ minWidth: 60 }}>교육과정</Text>
+                                                            <Text size="md" fw={800} c="dark">{data.student_basic_info.curriculum}</Text>
+                                                        </Group>
+                                                    )}
+                                                    {data.student_basic_info.attendance_summary && (
+                                                        <Group gap="xs" align="flex-start">
+                                                            <Text size="sm" c="dimmed" fw={600} style={{ minWidth: 60 }}>출결</Text>
+                                                            <Stack gap={2}>
+                                                                {data.student_basic_info.attendance_summary.split(',').map((item: string, i: number) => (
+                                                                    <Text key={i} size="sm" fw={700} c="dark">{item.trim()}</Text>
+                                                                ))}
+                                                            </Stack>
+                                                        </Group>
+                                                    )}
+                                                </Stack>
+                                            </Grid.Col>
+                                        </Grid>
+                                    </Paper>
+                                )}
+
+                                <Paper p="md" radius="md" bg={`${themeColor}.0`} withBorder style={{ borderStyle: 'dashed' }}>
+                                    <Stack gap="xs">
+                                        <Group gap="xs">
+                                            <IconBulb size={22} color="var(--mantine-color-cyan-7)" />
+                                            <Text fw={900} size="lg" c={`${themeColor}.9`}>종합 총평</Text>
+                                        </Group>
+                                        <Text size="md" fw={600} style={{ lineHeight: 1.9 }}>
+                                            {data.overall_summary || "전반적으로 우수한 학업 태도와 탐구 열정을 보여주고 있습니다."}
+                                        </Text>
+                                    </Stack>
+                                </Paper>
+
+                                <Paper p="sm" radius="md" bg="gray.1">
+                                    <Group justify="center" gap="xl">
+                                        <Text size="sm" c="dimmed">분석 항목: <Text span fw={700} c="dark">{data.subjects?.length || 0}개</Text></Text>
+                                        <Text size="sm" c="dimmed">생성일: <Text span fw={700} c="dark">{new Date().toLocaleDateString('ko-KR')}</Text></Text>
+                                    </Group>
+                                </Paper>
                             </Stack>
                         </Paper>
 
-                        {/* Iterate over subjects */}
-                        {data.subjects.map((subj: any, sIdx: number) => (
-                            <Paper key={sIdx} shadow="xl" radius="lg" withBorder={false} mb="xl" className="subject-page-container" style={{ overflow: 'hidden' }}>
-                                <Grid gutter={0}>
-                                    <Grid.Col span={{ base: 12, md: 8 }} p="xl" bg="white" style={{ borderRight: '1px solid var(--mantine-color-gray-2)' }}>
-                                        <Stack gap="xl">
-                                            <Group justify="space-between">
-                                                <Group gap="xs">
-                                                    <ThemeIcon size="lg" radius="md" variant="light" color={themeColor}><IconBook /></ThemeIcon>
-                                                    <Title order={2} size="h3" fw={900}>{subj.subject_name}</Title>
-                                                </Group>
-                                                <Paper px="xl" py="xs" radius="xl" bg={`${themeColor}.0`} withBorder>
-                                                    <Group gap="xs">
-                                                        <Text size="sm" fw={800} c={themeColor}>과목 역량 점수 :</Text>
-                                                        <Text size="xl" fw={1000} c={themeColor}>{subj.overall_score}</Text>
-                                                        <Text size="xs" fw={700} c="dimmed">/ 10</Text>
-                                                    </Group>
-                                                </Paper>
-                                            </Group>
+                        {/* 각 과목/항목별 페이지 - A4 세로 레이아웃 */}
+                        {data.subjects.map((subj: any, sIdx: number) => {
+                            const displaySubj = applySubjectMasking(subj);
+                            return (
+                            <Paper key={sIdx} shadow="md" radius="lg" withBorder bg="white" className="subject-page-container" p="md">
+                                <Stack gap="sm">
+                                    {/* 페이지 헤더 */}
+                                    <PageHeader />
 
-                                            <Paper p="xl" radius="lg" bg={`${themeColor}.0`} withBorder style={{ borderStyle: 'dashed' }}>
-                                                <Stack gap="sm">
-                                                    <Text fw={900} size="md" c={`${themeColor}.9`}>과목 핵심 평가</Text>
-                                                    <Text size="md" fw={700} style={{ lineHeight: 1.7, color: 'var(--mantine-color-gray-8)' }}>
-                                                        {subj.summary_comment}
+                                    {/* 과목 헤더 */}
+                                    <Group justify="space-between" align="center">
+                                        <Group gap="xs">
+                                            <ThemeIcon size="lg" radius="md" variant="light" color={themeColor}><IconBook size={18} /></ThemeIcon>
+                                            <Title order={3} size="h3" fw={900}>{subj.subject_name}</Title>
+                                            {subj.category && <Badge size="sm" variant="light" color="gray">{subj.category}</Badge>}
+                                            {subj.subject_type && <Badge size="sm" variant="outline" color={themeColor}>{subj.subject_type}</Badge>}
+                                        </Group>
+                                        <Paper px="md" py={6} radius="xl" bg={`${themeColor}.0`} withBorder>
+                                            <Group gap={4}>
+                                                <Text size="sm" fw={800} c={themeColor}>역량 점수:</Text>
+                                                <Text size="lg" fw={1000} c={themeColor}>{subj.overall_score <= 10 ? Math.round(subj.overall_score * 10) : subj.overall_score}</Text>
+                                                <Text size="sm" fw={700} c="dimmed">/ 100</Text>
+                                            </Group>
+                                        </Paper>
+                                    </Group>
+
+                                    {/* 총평 + 레이더 차트 가로 배치 (1:1 비율) */}
+                                    <Grid gutter="md">
+                                        <Grid.Col span={{ base: 12, sm: 6 }}>
+                                            <Paper p="sm" radius="md" bg={`${themeColor}.0`} style={{ borderLeft: `3px solid var(--mantine-color-${themeColor}-5)`, height: '100%' }}>
+                                                <Stack gap="xs">
+                                                    <Text fw={800} size="sm" c={`${themeColor}.8`}>📝 항목 총평</Text>
+                                                    <Text size="sm" fw={600} style={{ lineHeight: 1.8 }}>
+                                                        {displaySubj.summary_comment || '분석 내용이 없습니다.'}
                                                     </Text>
                                                 </Stack>
                                             </Paper>
+                                        </Grid.Col>
+                                        <Grid.Col span={{ base: 12, sm: 6 }}>
+                                            <Paper p="sm" radius="md" bg="gray.0" style={{ height: '100%', minHeight: 180 }}>
+                                                <Stack gap={4} align="center" h="100%">
+                                                    <Text fw={800} size="sm" c="dimmed">3대 평가요소 분석</Text>
+                                                    <Box style={{ width: '100%', flex: 1, minHeight: 130 }}>
+                                                        <ResponsiveContainer width="100%" height="100%" minWidth={150} minHeight={130}>
+                                                            <RadarChart cx="50%" cy="50%" outerRadius="65%" data={
+                                                                Object.entries(subj.competency_scores || {}).map(([key, value]) => {
+                                                                    // 10점 기준 데이터를 100점 기준으로 변환
+                                                                    const score = Number(value);
+                                                                    const normalizedScore = score <= 10 ? score * 10 : score;
+                                                                    return {
+                                                                        subject: key.replace('역량', ''),
+                                                                        A: normalizedScore,
+                                                                        fullMark: 100,
+                                                                    };
+                                                                })
+                                                            }>
+                                                                <PolarGrid stroke="#E2E8F0" />
+                                                                <PolarAngleAxis dataKey="subject" tick={{ fontSize: 11, fontWeight: 700, fill: '#64748B' }} />
+                                                                <PolarRadiusAxis angle={30} domain={[0, 100]} tick={false} axisLine={false} />
+                                                                <Radar
+                                                                    name="Score"
+                                                                    dataKey="A"
+                                                                    stroke={`var(--mantine-color-${themeColor}-6)`}
+                                                                    fill={`var(--mantine-color-${themeColor}-4)`}
+                                                                    fillOpacity={0.6}
+                                                                />
+                                                            </RadarChart>
+                                                        </ResponsiveContainer>
+                                                    </Box>
+                                                    <Badge size="sm" color={themeColor} variant="outline" fw={800}>
+                                                        진로역량 정합도: {subj.major_alignment_level || '미평가'}
+                                                    </Badge>
+                                                </Stack>
+                                            </Paper>
+                                        </Grid.Col>
+                                    </Grid>
 
-                                            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
-                                                <Card shadow="none" withBorder radius="md" p="md" bg="blue.0" style={{ borderColor: 'var(--mantine-color-blue-2)' }}>
-                                                    <Badge color="blue.7" leftSection={<IconChecks size={14} />} mb="xs">추천 강점</Badge>
-                                                    <Stack gap={5}>
-                                                        {(subj.strength_bullets || []).map((b: string, i: number) => (
-                                                            <Text key={i} size="sm" fw={700} c="blue.9">• {b}</Text>
-                                                        ))}
-                                                    </Stack>
-                                                </Card>
-                                                <Card shadow="none" withBorder radius="md" p="md" bg="red.0" style={{ borderColor: 'var(--mantine-color-red-2)' }}>
-                                                    <Badge color="red.7" leftSection={<IconAlertCircle size={14} />} mb="xs">보완 제안</Badge>
-                                                    <Stack gap={5}>
-                                                        {(subj.weakness_bullets || []).map((b: string, i: number) => (
-                                                            <Text key={i} size="sm" fw={700} c="red.9">• {b}</Text>
-                                                        ))}
-                                                    </Stack>
-                                                </Card>
-                                            </SimpleGrid>
-                                        </Stack>
-                                    </Grid.Col>
-                                    <Grid.Col span={{ base: 12, md: 4 }} p="xl" bg="gray.0">
-                                        <Stack h="100%" justify="center" align="center">
-                                            <Text fw={900} size="md" c="dimmed" mb="md">과목별 5대 역량</Text>
-                                            <div style={{ width: '100%', height: 280, minWidth: 250 }}>
-                                                <ResponsiveContainer width="100%" height="100%">
-                                                    <RadarChart cx="50%" cy="50%" outerRadius="80%" data={
-                                                        Object.entries(subj.competency_scores || {}).map(([key, value]) => ({
-                                                            subject: key,
-                                                            A: Number(value),
-                                                            fullMark: 10,
-                                                        }))
-                                                    }>
-                                                        <PolarGrid stroke="#E2E8F0" />
-                                                        <PolarAngleAxis dataKey="subject" tick={{ fontSize: 11, fontWeight: 900, fill: '#64748B' }} />
-                                                        <PolarRadiusAxis angle={30} domain={[0, 10]} tick={false} axisLine={false} />
-                                                        <Radar
-                                                            name="Score"
-                                                            dataKey="A"
-                                                            stroke={`var(--mantine-color-${themeColor}-6)`}
-                                                            fill={`var(--mantine-color-${themeColor}-4)`}
-                                                            fillOpacity={0.5}
-                                                        />
-                                                    </RadarChart>
-                                                </ResponsiveContainer>
-                                            </div>
-                                            <Badge size="lg" color={themeColor} variant="outline" mt="md" fw={900}>
-                                                전공 적합성: {subj.major_alignment_level}
-                                            </Badge>
-                                        </Stack>
-                                    </Grid.Col>
-                                </Grid>
+                                    {/* 강점, 보완점 가로 배치 */}
+                                    <Grid gutter="sm">
+                                        <Grid.Col span={{ base: 12, sm: 6 }}>
+                                            <Card shadow="none" withBorder radius="md" p="sm" bg="blue.0" style={{ borderColor: 'var(--mantine-color-blue-2)', height: '100%' }}>
+                                                <Badge color="blue.7" size="sm" leftSection={<IconChecks size={12} />} mb={8}>강점</Badge>
+                                                <Stack gap={4}>
+                                                    {(displaySubj.strength_bullets || []).slice(0, 3).map((b: string, i: number) => (
+                                                        <Text key={i} size="sm" fw={600} c="blue.9" style={{ lineHeight: 1.6 }}>• {b}</Text>
+                                                    ))}
+                                                    {(!displaySubj.strength_bullets || displaySubj.strength_bullets.length === 0) && (
+                                                        <Text size="sm" c="dimmed">강점 분석 없음</Text>
+                                                    )}
+                                                </Stack>
+                                            </Card>
+                                        </Grid.Col>
+                                        <Grid.Col span={{ base: 12, sm: 6 }}>
+                                            <Card shadow="none" withBorder radius="md" p="sm" bg="red.0" style={{ borderColor: 'var(--mantine-color-red-2)', height: '100%' }}>
+                                                <Badge color="red.7" size="sm" leftSection={<IconAlertCircle size={12} />} mb={8}>보완점</Badge>
+                                                <Stack gap={4}>
+                                                    {(displaySubj.weakness_bullets || []).slice(0, 3).map((b: string, i: number) => (
+                                                        <Text key={i} size="sm" fw={600} c="red.9" style={{ lineHeight: 1.6 }}>• {b}</Text>
+                                                    ))}
+                                                    {(!displaySubj.weakness_bullets || displaySubj.weakness_bullets.length === 0) && (
+                                                        <Text size="sm" c="dimmed">보완점 분석 없음</Text>
+                                                    )}
+                                                </Stack>
+                                            </Card>
+                                        </Grid.Col>
+                                    </Grid>
+                                </Stack>
                             </Paper>
-                        ))}
-
-                        <Paper p="xl" radius="lg" withBorder shadow="md">
-                            <Title order={3} ta="center">성취도 추이 및 상세 문장 분석은 정회원 리포트에서 제공됩니다.</Title>
-                        </Paper>
+                            );
+                        })}
 
                     </Stack>
                 </Container>

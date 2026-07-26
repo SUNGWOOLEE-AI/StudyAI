@@ -13,13 +13,14 @@ import { ClaudeCliService } from "./claude-cli.service";
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-// Timeout wrapper for API calls
+// Timeout wrapper for API calls (타이머 누수 방지)
 const withTimeout = <T>(promise: Promise<T>, ms: number, errorMessage: string): Promise<T> => {
+    let timer: NodeJS.Timeout;
     return Promise.race([
-        promise,
-        new Promise<T>((_, reject) =>
-            setTimeout(() => reject(new Error(errorMessage)), ms)
-        )
+        promise.finally(() => clearTimeout(timer)),
+        new Promise<T>((_, reject) => {
+            timer = setTimeout(() => reject(new Error(errorMessage)), ms);
+        })
     ]);
 };
 
@@ -196,8 +197,6 @@ export class AIService {
             await this.jobRepository.save(job);
 
             const promptsDir = path.join(process.cwd(), "prompts");
-            const rawStudentData = (job.studentRecord.parsedData as any)?.text || "No text data";
-            const studentData = this.sanitizeForPrompt(rawStudentData);
 
             // Update progress helper (safe - never throws)
             const updateProgress = async (phase: string, current: number, total: number, message: string) => {
@@ -212,6 +211,39 @@ export class AIService {
                     this.logError(`Failed to update progress: ${e.message}`);
                 }
             };
+
+            let rawStudentData = (job.studentRecord.parsedData as any)?.text || "";
+            const pdfBase64 = (job.studentRecord.parsedData as any)?.pdfBase64;
+
+            // Image PDF fallback: if text extraction failed and we have PDF data, use Gemini Vision
+            if (rawStudentData.trim().length < 50 && pdfBase64) {
+                this.log("Image PDF detected - extracting text via Gemini Vision...");
+                await updateProgress('ocr', 0, 1, '스캔 PDF 감지 - 텍스트 추출 중...');
+
+                try {
+                    rawStudentData = await this.extractTextFromImagePdf(pdfBase64);
+                    this.log(`OCR complete: ${rawStudentData.length} characters extracted`);
+
+                    // Update record: save OCR text, remove heavy base64 data
+                    job.studentRecord.parsedData = {
+                        text: rawStudentData,
+                        raw_summary: rawStudentData.substring(0, 200) + "...",
+                        isImagePdf: true,
+                        ocrExtracted: true,
+                    };
+                    await this.recordRepository.save(job.studentRecord);
+                    await updateProgress('ocr', 1, 1, `텍스트 추출 완료 (${rawStudentData.length}자)`);
+                } catch (ocrError: any) {
+                    addErrorLog('OCR', `스캔 PDF 텍스트 추출 실패: ${ocrError.message}`);
+                    throw new Error(`Image PDF text extraction failed: ${ocrError.message}`);
+                }
+            }
+
+            if (!rawStudentData || rawStudentData.trim().length < 50) {
+                rawStudentData = "No text data";
+            }
+
+            const studentData = this.sanitizeForPrompt(rawStudentData);
 
             // --- PHASE 1: BULK EXTRACT ALL SUBJECTS' TEXT (WITH FALLBACK) ---
             this.log(`Phase 1: Bulk extracting all subjects for ${jobId} using ${provider}`);
@@ -280,7 +312,26 @@ export class AIService {
             this.log(`Phase 2: Extracting student basic info for ${jobId}`);
             await updateProgress('info', 0, 1, '학생 기본 정보 추출 중...');
 
-            const infoPrompt = "학생 생활기록부에서 성명, 학교명, 학년 정보를 JSON으로 추출하십시오. 구조: {name: '', school: '', grade_info: '', attendance_summary: ''}";
+            const infoPrompt = `학생 생활기록부에서 학생 기본 정보를 JSON으로 추출하십시오.
+
+[중요 규칙]
+- 문서에 명시적으로 기재된 정보만 추출할 것. 절대로 추정, 계산, 추론하지 마십시오.
+- 현재 날짜 기준으로 학년을 계산하지 마십시오. 문서에 "1학년"이라 적혀 있으면 "1학년"으로 추출하십시오.
+- 문서에서 확인되지 않는 항목은 빈 문자열("")로 남기십시오.
+
+반드시 아래 JSON 구조로 반환하십시오:
+{
+  "name": "성명",
+  "school": "학교명",
+  "grade": "문서에 기재된 학년 (예: 1학년)",
+  "class_number": "반 (예: 3반)",
+  "student_number": "번호 (예: 15번)",
+  "enrollment_date": "입학일 (예: 2024년 3월 1일)",
+  "curriculum": "교육과정 (예: 2015 개정 교육과정, 2022 개정 교육과정)",
+  "grade_info": "문서에 기재된 학년/반/번호 요약 (예: 1학년 3반 15번)",
+  "attendance_summary": "출결 요약 (예: 수업일수 190일, 결석 0일, 지각 2일, 조퇴 0일, 결과 0일)",
+  "subjects_count": "세특 기록 과목 수"
+}`;
             const infoRes = await this.callAI(provider, infoPrompt, studentData);
 
             await updateProgress('info', 1, 1, '학생 기본 정보 추출 완료');
@@ -334,7 +385,7 @@ export class AIService {
             this.log(`Phase 4: Finalizing report for ${jobId}`);
             await updateProgress('summary', 0, 1, '종합 평가 생성 중...');
 
-            const summaryPrompt = "제공된 과목별 분석 결과들을 바탕으로 학생 전체의 강점과 잠재력을 총평(3~5문장)으로 작성하십시오. 'overall_summary' 필드만 있는 JSON을 반환하십시오.";
+            const summaryPrompt = "제공된 과목별 분석 결과들을 바탕으로, 학종 공통 평가요소(학업역량·진로역량·공동체역량 3요소) 관점에서 학생 전체의 강점과 잠재력을 총평(4~6문장)으로 작성하십시오. 【학업역량】【진로역량】【공동체역량】 각 요소별 특징과 함께, 정량 성적(석차등급)과 세특의 정성적 우수성의 관계(정량-정성 괴리 여부)를 반드시 언급하십시오. 진로역량은 '전공 일치'가 아니라 '진로 탐색의 폭·깊이'로 평가합니다. AI 모델명은 노출하지 마십시오. 'overall_summary' 필드만 있는 JSON을 반환하십시오.";
             const summaryRes = await this.callAI(provider, summaryPrompt, JSON.stringify(analyzedSubjects));
             finalResult.overall_summary = summaryRes.overall_summary;
 
@@ -558,6 +609,37 @@ export class AIService {
             }
         }
         throw lastError;
+    }
+
+    private async extractTextFromImagePdf(pdfBase64: string): Promise<string> {
+        this.log("Calling Gemini Vision for PDF text extraction...");
+
+        const config = this.getAIConfig();
+        const modelName = config.gemini?.model || "gemini-2.0-flash";
+        const model = this.gemini.getGenerativeModel({ model: modelName });
+
+        const result = await withTimeout(
+            model.generateContent([
+                {
+                    inlineData: {
+                        mimeType: "application/pdf",
+                        data: pdfBase64,
+                    },
+                },
+                {
+                    text: "이 PDF 문서는 학생 생활기록부(생기부)입니다. 문서의 모든 텍스트를 원문 그대로 빠짐없이 추출해주세요. 과목별 세부능력 및 특기사항, 학생 기본정보(성명, 학교, 학년), 출결상황, 창의적 체험활동 등 모든 내용을 포함해주세요. 표 형식 데이터도 텍스트로 변환해주세요. 추출된 텍스트만 반환하고, 별도의 설명이나 요약은 하지 마세요.",
+                },
+            ]),
+            180000, // 3 min timeout for large PDFs
+            "Gemini Vision PDF text extraction timeout after 180s"
+        );
+
+        const response = await result.response;
+        const text = response.text() || "";
+        if (text.length < 50) {
+            throw new Error(`Gemini extracted insufficient text (${text.length} chars)`);
+        }
+        return text;
     }
 
     private parseJSONSafe(text: string) {
